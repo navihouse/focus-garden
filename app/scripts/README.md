@@ -34,3 +34,11 @@ Android：创建自己的签名密钥，在 `android/key.properties` 中配置 `
 1.13.0 将采集脚本作为资源交付。安装 Python 的 `requests` 后，运行 `python app/assets/study_scraper.py --selftest` 验证解析，运行 `python app/test_support/test_scraper_security.py` 验证 Cookie 域名、HTTPS、跨站跳转阻断及平台内正常跳转；这两项均不联网、不读取真实 Cookie。Windows 工作流也执行这两项检查。`flutter test` 中的 Python 进程测试使用临时目录和虚构采集输出，验证启动、取消及网络等待不阻塞专注控制。
 
 1.14.0 新增 `python app/test_support/test_scraper_expiry.py`，使用固定日期验证 7 / 30 天、闰月边界、完成状态、忽略计数及命令行参数，测试不联网。`flutter test` 验证同一套导入过滤及截止日期自动进入时间选择、全天、取消和窄屏布局。
+
+1.14.3 的 Windows 置顶小窗探针需要可交互桌面、Python 的 Tkinter 和 pywin32。在 `app` 目录运行以下命令，结果目录须为空。探针会用受控黑白背景核对三档桌面透视、倒计时文字的可见性，以及普通窗口和最大化窗口的还原。验证完成后，重新构建正式入口再打包。
+
+```powershell
+flutter build windows --release --target test_support/pinned_window_probe.dart
+python scripts/verify-pinned-window.py build/windows/x64/runner/Release/focus_garden.exe ../work/pinned-window-check
+flutter build windows --release --target lib/main.dart
+```

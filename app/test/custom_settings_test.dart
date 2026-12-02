@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -118,6 +119,96 @@ void main() {
             .label,
         restored.musicHotkey.label);
   });
+  testWidgets('pin transparency can be saved without selecting wallpaper',
+      (tester) async {
+    final c = AppController()
+      ..store = LocalStore.testing(NativeDatabase.memory());
+    addTearDown(c.store.close);
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(home: Home(c)));
+    Future<void> adjust() async {
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
+      final slider = find.byKey(const ValueKey('pinned-transparency'));
+      await tester.ensureVisible(slider);
+      tester.widget<Slider>(slider).onChanged!(.37);
+      await tester.pumpAndSettle();
+      expect(find.text('置顶窗口透明度 37%'), findsOneWidget);
+    }
+
+    await adjust();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(c.settings.pinnedTransparency, Settings.defaultPinnedTransparency);
+    await adjust();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(asJson(await c.store.get('settings'))['pinnedTransparency'], .37);
+    expect(c.settings.backgroundPath, isNull);
+    expect(c.settings.cardTransparency, const Settings().cardTransparency);
+  }, skip: !Platform.isWindows);
+  test('pinned transparency migrates independently of wallpaper settings', () {
+    final legacy = const Settings(cardTransparency: .95).toJson()
+      ..remove('pinnedTransparency');
+    expect(Settings.fromJson(legacy).pinnedTransparency, .2);
+    for (final (input, expected) in [
+      (-1, 0.0),
+      (.33, .33),
+      (1, .7),
+      ('invalid', .2),
+      (null, .2)
+    ]) {
+      final parsed =
+          Settings.fromJson({...legacy, 'pinnedTransparency': input});
+      expect(parsed.pinnedTransparency, expected);
+      expect(parsed.cardTransparency, .95);
+    }
+  });
+  test(
+      'pin uses saved opacity, a failed update preserves it, and re-entry restores it',
+      () async {
+    final c = AppController()
+      ..store = LocalStore.testing(NativeDatabase.memory());
+    addTearDown(c.store.close);
+    addTearDown(c.dispose);
+    final calls = <MethodCall>[];
+    var fail = false;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(AppController.native, (call) async {
+      calls.add(call);
+      if (fail) throw PlatformException(code: 'window');
+      return null;
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(AppController.native, null));
+    await c.setPinnedTransparency(.45);
+    expect(calls, isEmpty);
+    fail = true;
+    await expectLater(
+        c.setFocusPinned(true), throwsA(isA<PlatformException>()));
+    expect(c.focusPinned, isFalse);
+    fail = false;
+    await c.setFocusPinned(true);
+    expect(calls.last.arguments, {'pinned': true, 'opacity': .55});
+    fail = true;
+    await expectLater(
+        c.setPinnedTransparency(.3), throwsA(isA<PlatformException>()));
+    expect(c.settings.pinnedTransparency, .45);
+    expect(asJson(await c.store.get('settings'))['pinnedTransparency'], .45);
+    fail = false;
+    await c.setPinnedTransparency(.65);
+    expect(calls.last.method, 'setPinnedWindowOpacity');
+    expect(calls.last.arguments['opacity'], closeTo(.35, 1e-9));
+    await c.setFocusPinned(false);
+    expect(c.focusPinned, isFalse);
+    await c.setFocusPinned(true);
+    expect(calls.last.arguments['opacity'], closeTo(.35, 1e-9));
+    expect(
+        Settings.fromJson(asJson(await c.store.get('settings')))
+            .pinnedTransparency,
+        .65);
+  }, skip: !Platform.isWindows);
   test(
       'recorder restricts reserved/unmodified keys and accepts modifiers and F11',
       () {

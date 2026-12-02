@@ -4,21 +4,21 @@
 
 专注花园是一款面向 Windows 与 Android 的离线番茄钟。你可以围绕任务计时、播放已保存的本地音乐，再用周报、月报和年报回顾投入情况。无需注册账号，两端通过备份文件手动合并记录。
 
-当前版本：**1.14.2（20）**。安装包与校验文件见 [GitHub Releases](https://github.com/navihouse/focus-garden/releases/tag/v1.14.2)。
+**当前版本为 1.14.3（构建号 21），适用于 Windows 和 Android。** 本版为 Windows 增加了可调透明度的置顶计时小窗。Android 同步提供新版 APK，手机上可从计时通知查看进度。
 
 [下载与安装](#下载与安装) · [快速上手](#快速上手) · [功能亮点](#功能亮点) · [常用操作](#常用操作) · [更新历史](#更新历史)
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/navihouse/focus-garden/releases) 下载最新正式包，也可查看 [1.14.2 发布说明](https://github.com/navihouse/focus-garden/releases/tag/v1.14.2)。
+选择对应平台的文件，或查看 [1.14.3 发布说明与完整附件](https://github.com/navihouse/focus-garden/releases/tag/v1.14.3)。
 
 | 平台 | 下载文件 | 如何安装 |
 | --- | --- | --- |
-| Windows 10 / 11，64 位 | 文件名以 `Windows-x64.zip` 结尾的压缩包 | **完整解压**后运行 `focus_garden.exe`，保留同目录的 DLL 和 `data` 文件夹 |
-| Android 8.0 及以上 | 文件名以 `Android.apk` 结尾的安装包 | 在手机打开 APK，按系统提示安装；官方新版可直接覆盖安装 |
-| 完整性校验 | `SHA256SUMS.txt` | 用于核对两个安装包的 SHA-256 校验值，不是安装程序 |
+| Windows 10 / 11，64 位 | [下载 Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v1.14.3/FocusGarden-1.14.3-Windows-x64.zip) | **完整解压**后运行 `focus_garden.exe`，保留同目录的 DLL 和 `data` 文件夹 |
+| Android 8.0 及以上 | [下载 Android APK](https://github.com/navihouse/focus-garden/releases/download/v1.14.3/FocusGarden-1.14.3-Android.apk) | 在手机上打开 APK，首次安装按提示操作，已有官方版本可选择“更新” |
+| 完整性校验 | [下载 SHA-256 校验文件](https://github.com/navihouse/focus-garden/releases/download/v1.14.3/FocusGarden-1.14.3-SHA256SUMS.txt) | 将下载文件的 SHA-256 与清单中同名条目核对 |
 
-**升级时：**Windows 先在旧版系统托盘右键选择“保存并退出”，再打开新版本。Android 建议直接覆盖安装；卸载或清除应用数据前，先导出备份。
+**从旧版升级**时，Windows 先在旧版系统托盘右键选择“保存并退出”，再从新解压的目录启动。Android 直接覆盖安装可保留本机数据。若打算卸载或清除应用数据，请先导出任务和专注记录备份，并自行保留音乐原文件。
 
 ## 快速上手
 
@@ -144,7 +144,9 @@ Windows 待机可试听，不会生成专注记录；Android 继续沿用专注�
 
 窗口最小化或关闭后仍在托盘运行，右键托盘可打开或“保存并退出”。设置中的“开机自启动”默认关闭，开启后登录 Windows 时进入托盘，不自动计时或播放。按 Win 键搜索 `FocusGarden` 或“专注花园”可打开应用，移动程序后可在设置中修复开始菜单入口。
 
-专注页右上角图钉可将窗口置顶、仅显示专注页，再次点击恢复；置顶状态不跨重启保存。
+点击专注页右上角图钉，桌面上会留下计时圆环和操作按钮。拖动圆环或空白处可移动小窗。右键选择“取消置顶”或按 Esc，主窗口会恢复原来的大小和位置。窗口切换期间可以继续专注或休息。
+
+在“设置”里可将“置顶窗口透明度”调到 0%–70%，默认 20%。也可以在置顶小窗中右键调整。透明度单独保存在本机。
 
 ### 自定义背景与卡片透明度
 
@@ -214,6 +216,12 @@ Windows 待机可试听，不会生成专注记录；Android 继续沿用专注�
 ## 更新历史
 
 以下按新到旧整理。1.5.0 起可查看对应 GitHub Release；更早版本依据 Git 提交与当时交付记录整理，历史版本是否可下载以 [Releases 列表](https://github.com/navihouse/focus-garden/releases) 为准。
+
+### [1.14.3](https://github.com/navihouse/focus-garden/releases/tag/v1.14.3) · 2026-12-02
+
+- Windows 置顶时仅显示计时圆环、状态和操作按钮。可在设置里按 1% 调整玻璃小窗的透明度，也可右键快速切换。范围 0%–70%，默认 20%。
+- 按 Esc 或通过右键菜单返回主窗口，恢复置顶前的大小、位置和最大化状态。
+- Android 同步发布 1.14.3 APK，支持从已安装的官方版本覆盖升级。手机端在专注页和系统计时通知中查看倒计时。
 
 ### [1.14.2](https://github.com/navihouse/focus-garden/releases/tag/v1.14.2) · 2026-11-15
 

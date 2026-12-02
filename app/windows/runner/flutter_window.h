@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "pinned_focus_window.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -31,6 +32,7 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> focus_channel_;
+  PinnedFocusWindow pinned_window_;
   bool suspend_pending_ = false;
   bool start_hidden_ = false;
   bool music_hotkey_ = false;

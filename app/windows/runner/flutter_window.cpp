@@ -87,7 +87,30 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "focus_garden/native",
       &flutter::StandardMethodCodec::GetInstance());
   focus_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
-    if (call.method_name() == "openLocalFile") {
+    if (call.method_name() == "setPinnedWindow" ||
+        call.method_name() == "setPinnedWindowOpacity") {
+      const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+      if (!args) { result->Error("INVALID_ARGUMENT", "Missing pinned window settings"); return; }
+      const auto opacity_it = args->find(flutter::EncodableValue("opacity"));
+      const auto* opacity = opacity_it == args->end() ? nullptr : std::get_if<double>(&opacity_it->second);
+      if (!opacity || !(*opacity >= 0.30 && *opacity <= 1.0)) {
+        result->Error("INVALID_ARGUMENT", "Expected opacity between 0.30 and 1.00"); return;
+      }
+      bool success;
+      if (call.method_name() == "setPinnedWindow") {
+        const auto pinned_it = args->find(flutter::EncodableValue("pinned"));
+        const auto* pinned = pinned_it == args->end() ? nullptr : std::get_if<bool>(&pinned_it->second);
+        if (!pinned) { result->Error("INVALID_ARGUMENT", "Missing pinned flag"); return; }
+        success = pinned_window_.SetPinned(GetHandle(), *pinned, *opacity);
+      } else {
+        success = pinned_window_.SetOpacity(GetHandle(), *opacity);
+      }
+      if (success) result->Success();
+      else result->Error("PINNED_WINDOW", "Windows could not update the focus window");
+    } else if (call.method_name() == "startPinnedWindowDrag") {
+      if (pinned_window_.StartDrag(GetHandle())) result->Success();
+      else result->Error("PINNED_WINDOW", "The focus window is not pinned");
+    } else if (call.method_name() == "openLocalFile") {
       const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
       const auto it = args ? args->find(flutter::EncodableValue("path")) : flutter::EncodableMap::const_iterator{};
       const auto* path = args && it != args->end() ? std::get_if<std::string>(&it->second) : nullptr;
@@ -256,6 +279,9 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (const auto result = pinned_window_.HandleMessage(hwnd, message, wparam, lparam)) {
+    return *result;
+  }
   if (message == WM_HOTKEY && focus_channel_ && wparam >= 4401 && wparam <= 4404) {
     const char* actions[] = {"music", "timer", "previous", "next"};
     focus_channel_->InvokeMethod("hotkey", std::make_unique<flutter::EncodableValue>(

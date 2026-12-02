@@ -54,6 +54,11 @@ Future<void> main() async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     if (!proceed.existsSync()) throw StateError('Host handshake timed out');
+    await c.setFocusPinned(false);
+    if (await windowManager.isAlwaysOnTop()) {
+      throw StateError('Native pin did not clear');
+    }
+    await WidgetsBinding.instance.endOfFrame;
     Element? findElement(bool Function(Widget) matches) {
       Element? found;
       void visit(Element element) {
@@ -93,7 +98,7 @@ Future<void> main() async {
     }
     await editorScreenshot('editor-completed');
     await Scrollable.ensureVisible(
-        findElement((w) => w is Text && w.data == '选择日期')!);
+        findElement((w) => w.key == const ValueKey('task-deadline-edit'))!);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     final nameBox = findElement((w) => w.key == const ValueKey('task-name'))!
         .findRenderObject() as RenderBox;
@@ -121,10 +126,6 @@ Future<void> main() async {
         c.tasks.last.id != 'first' ||
         c.tasks.last.status != 'done') {
       throw StateError('Completion or native bell failed: ${c.message}');
-    }
-    await c.setFocusPinned(false);
-    if (await windowManager.isAlwaysOnTop()) {
-      throw StateError('Native pin did not clear');
     }
     await c.deleteTask('second');
     final saved = await c.store.tasks();

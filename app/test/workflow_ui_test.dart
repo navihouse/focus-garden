@@ -1,5 +1,5 @@
-import 'dart:ui' show PointerDeviceKind;
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,6 +106,72 @@ void main() {
   });
 
   testWidgets(
+      'compact timer controls, dragging and opacity menu work in the pinned window',
+      (tester) async {
+    await desktop(tester);
+    tester.view.physicalSize = const Size(402, 358);
+    final c = AppController()
+      ..store = LocalStore.testing(NativeDatabase.memory())
+      ..focusPinned = true;
+    addTearDown(c.store.close);
+    final calls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(AppController.native, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(AppController.native, null));
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(),
+        home:
+            ListenableBuilder(listenable: c, builder: (_, child) => Home(c))));
+    await tester.tap(find.text('开始专注'));
+    await tester.pumpAndSettle();
+    expect(find.text('正在计时'), findsOneWidget);
+    await tester.tap(find.text('暂停计时'));
+    await tester.pumpAndSettle();
+    expect(find.text('已暂停'), findsOneWidget);
+    await tester.tap(find.text('继续计时'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂停计时'), findsOneWidget);
+    expect(calls.where((e) => e.method == 'startPinnedWindowDrag'), isEmpty);
+
+    final dial = tester.getCenter(find.byType(CircularProgressIndicator));
+    await tester.dragFrom(dial, const Offset(30, 35),
+        kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(
+        calls.where((e) => e.method == 'startPinnedWindowDrag'), hasLength(1));
+    await tester.tapAt(dial,
+        buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('透明度 60%'));
+    await tester.pumpAndSettle();
+    expect(c.settings.pinnedTransparency, .60);
+    expect(calls.last.method, 'setPinnedWindowOpacity');
+    expect(c.active, isTrue);
+    await tester.tap(find.text('提前结束'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始短休息'));
+    await tester.pumpAndSettle();
+    expect(find.text('休息'), findsOneWidget);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.moveTo(const Offset(380, 24));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('置顶窗口选项'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消置顶'));
+    await tester.pumpAndSettle();
+    expect(c.focusPinned, isFalse);
+    expect(c.isRest, isTrue);
+    expect(tester.takeException(), isNull);
+    await mouse.removePointer();
+  });
+
+  testWidgets(
       'opening details alone does not complete, circle works, delete is confirmed and pin hides navigation',
       (tester) async {
     await desktop(tester);
@@ -123,17 +189,12 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(AppController.native, (call) async {
       if (call.method == 'taskCompleted') rings++;
-      return null;
-    });
-    const window = MethodChannel('window_manager');
-    messenger.setMockMethodCallHandler(window, (call) async {
-      if (call.method == 'setAlwaysOnTop') {
-        pinCalls.add((call.arguments as Map)['isAlwaysOnTop'] as bool);
+      if (call.method == 'setPinnedWindow') {
+        pinCalls.add((call.arguments as Map)['pinned'] as bool);
       }
       return null;
     });
     addTearDown(() {
-      messenger.setMockMethodCallHandler(window, null);
       messenger.setMockMethodCallHandler(AppController.native, null);
     });
     await tester.pumpWidget(MaterialApp(
@@ -142,12 +203,21 @@ void main() {
     await tester.tap(field('focus-pin'));
     await tester.pumpAndSettle();
     expect(pinCalls, [true]);
+    tester.view.physicalSize = const Size(402, 358);
+    await tester.pumpAndSettle();
     expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byType(Card), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.byTooltip('设置'), findsNothing);
+    expect(find.text('专注任务'), findsNothing);
     expect(find.text('开始专注'), findsOneWidget);
-    await tester.tap(field('focus-pin'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(pinCalls, [true, false]);
+    tester.view.physicalSize = const Size(1180, 1000);
+    await tester.pumpAndSettle();
     expect(find.byType(NavigationRail), findsOneWidget);
     await tester.tap(find.text('任务').last);
     await tester.pumpAndSettle();

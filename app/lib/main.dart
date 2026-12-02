@@ -14,6 +14,7 @@ import 'domain/automation.dart';
 import 'group_editor.dart';
 import 'task_drag.dart';
 import 'music_library_page.dart';
+import 'pinned_focus_view.dart';
 import 'app_background.dart';
 import 'hotkey_editor.dart';
 import 'domain/hotkey.dart';
@@ -197,9 +198,11 @@ class _HomeState extends State<Home> {
   ];
   @override
   Widget build(BuildContext context) {
+    if (c.focusPinned) {
+      return PinnedFocusView(c, dial: timerDial(), controls: timerControls());
+    }
     final wide = MediaQuery.sizeOf(context).width >= 850;
-    final pinned = c.focusPinned;
-    final body = switch (pinned ? 0 : page) {
+    final body = switch (page) {
       0 => focusPage(),
       1 => taskPage(),
       2 =>
@@ -221,28 +224,24 @@ class _HomeState extends State<Home> {
             appBar: AppBar(
                 title: Text(wide ? '专注花园  /  ${titles[page]}' : titles[page]),
                 actions: [
-                  if (Platform.isWindows && (page == 0 || pinned))
+                  if (Platform.isWindows && page == 0)
                     IconButton(
                         key: const ValueKey('focus-pin'),
-                        tooltip: pinned ? '取消专注置顶' : '专注置顶',
-                        isSelected: pinned,
+                        tooltip: '专注置顶（右键调整透明度，Esc 返回）',
                         icon: const Icon(Icons.push_pin_outlined),
-                        selectedIcon: const Icon(Icons.push_pin),
                         onPressed: () =>
-                            c.perform(() => c.setFocusPinned(!c.focusPinned))),
-                  if (!pinned) ...[
-                    IconButton(
-                        tooltip: '备份与合并',
-                        onPressed: backupDialog,
-                        icon: const Icon(Icons.import_export)),
-                    IconButton(
-                        tooltip: '设置',
-                        onPressed: settingsDialog,
-                        icon: const Icon(Icons.tune)),
-                  ],
+                            c.perform(() => c.setFocusPinned(true))),
+                  IconButton(
+                      tooltip: '备份与合并',
+                      onPressed: backupDialog,
+                      icon: const Icon(Icons.import_export)),
+                  IconButton(
+                      tooltip: '设置',
+                      onPressed: settingsDialog,
+                      icon: const Icon(Icons.tune)),
                   const SizedBox(width: 12)
                 ]),
-            bottomNavigationBar: wide || pinned
+            bottomNavigationBar: wide
                 ? null
                 : NavigationBar(
                     selectedIndex: page,
@@ -252,7 +251,7 @@ class _HomeState extends State<Home> {
                         (i) => NavigationDestination(
                             icon: navigationIcon(i), label: titles[i]))),
             body: Row(children: [
-              if (wide && !pinned)
+              if (wide)
                 NavigationRail(
                     selectedIndex: page,
                     labelType: NavigationRailLabelType.all,
@@ -301,6 +300,64 @@ class _HomeState extends State<Home> {
             const SizedBox(height: 18),
             child
           ])));
+  Widget timerDial() => SizedBox(
+      width: 260,
+      height: 260,
+      child: Stack(alignment: Alignment.center, children: [
+        SizedBox.expand(
+            child: CircularProgressIndicator(
+                strokeWidth: 8,
+                value:
+                    (1 - c.remainingMs / math.max(1, c.durationMs)).clamp(0, 1),
+                backgroundColor:
+                    Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: c.isRest
+                    ? Colors.teal
+                    : Theme.of(context).colorScheme.primary)),
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(c.isRest ? '休息' : '专注',
+              style: Theme.of(context).textTheme.labelLarge),
+          Text(clockText(c.remainingMs),
+              style: const TextStyle(
+                  fontSize: 58,
+                  fontWeight: FontWeight.w300,
+                  fontFeatures: [FontFeature.tabularFigures()])),
+          Text(c.phase == Phase.paused
+              ? '已暂停'
+              : c.phase == Phase.focus || c.isRest
+                  ? '正在计时'
+                  : '准备就绪')
+        ]),
+      ]));
+
+  Widget timerControls() => Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          alignment: WrapAlignment.center,
+          children: [
+            if (!c.active)
+              FilledButton.icon(
+                  onPressed: () => c.perform(c.startFocus),
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('开始专注')),
+            if (c.active)
+              FilledButton.icon(
+                  onPressed: () => c.perform(c.pauseResume),
+                  icon: Icon(
+                      c.phase == Phase.paused ? Icons.play_arrow : Icons.pause),
+                  label: Text(c.phase == Phase.paused ? '继续计时' : '暂停计时')),
+            if (c.active)
+              OutlinedButton(
+                  onPressed: () => c.perform(() => c.end()),
+                  child: const Text('提前结束')),
+            if (!c.active)
+              OutlinedButton(
+                  onPressed: () => c.perform(c.startRest),
+                  child: Text(c.completedCycle > 0 && c.completedCycle % 4 == 0
+                      ? '开始长休息'
+                      : '开始短休息')),
+          ]);
+
   Widget focusPage() {
     final now = DateTime.now().toUtc();
     final today = beijing(now);
@@ -352,68 +409,9 @@ class _HomeState extends State<Home> {
                                 ? null
                                 : (v) => setState(() => c.selectedTask = v))),
                 const SizedBox(height: 30),
-                SizedBox(
-                    width: 260,
-                    height: 260,
-                    child: Stack(alignment: Alignment.center, children: [
-                      SizedBox.expand(
-                          child: CircularProgressIndicator(
-                              strokeWidth: 8,
-                              value: (1 -
-                                      c.remainingMs / math.max(1, c.durationMs))
-                                  .clamp(0, 1),
-                              backgroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .surfaceContainerHighest,
-                              color: c.isRest
-                                  ? Colors.teal
-                                  : Theme.of(context).colorScheme.primary)),
-                      Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(c.isRest ? '休息' : '专注',
-                            style: Theme.of(context).textTheme.labelLarge),
-                        Text(clockText(c.remainingMs),
-                            style: const TextStyle(
-                                fontSize: 58,
-                                fontWeight: FontWeight.w300,
-                                fontFeatures: [FontFeature.tabularFigures()])),
-                        Text(c.phase == Phase.paused
-                            ? '已暂停'
-                            : c.phase == Phase.focus || c.isRest
-                                ? '正在计时'
-                                : '准备就绪')
-                      ]),
-                    ])),
+                timerDial(),
                 const SizedBox(height: 28),
-                Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      if (!c.active)
-                        FilledButton.icon(
-                            onPressed: () => c.perform(c.startFocus),
-                            icon: const Icon(Icons.play_arrow),
-                            label: const Text('开始专注')),
-                      if (c.active)
-                        FilledButton.icon(
-                            onPressed: () => c.perform(c.pauseResume),
-                            icon: Icon(c.phase == Phase.paused
-                                ? Icons.play_arrow
-                                : Icons.pause),
-                            label: Text(
-                                c.phase == Phase.paused ? '继续计时' : '暂停计时')),
-                      if (c.active)
-                        OutlinedButton(
-                            onPressed: () => c.perform(() => c.end()),
-                            child: const Text('提前结束')),
-                      if (!c.active)
-                        OutlinedButton(
-                            onPressed: () => c.perform(c.startRest),
-                            child: Text(c.completedCycle > 0 &&
-                                    c.completedCycle % 4 == 0
-                                ? '开始长休息'
-                                : '开始短休息')),
-                    ]),
+                timerControls(),
                 const SizedBox(height: 18),
                 Text('已完成 ${c.completedCycle} 个番茄 · 专注后自动休息，休息后手动专注'),
                 const SizedBox(height: 20),
@@ -879,6 +877,7 @@ class _HomeState extends State<Home> {
     String? background = c.settings.backgroundPath;
     double backgroundOpacity = c.settings.backgroundOpacity;
     double cardTransparency = c.settings.cardTransparency;
+    double pinnedTransparency = c.settings.pinnedTransparency;
     HotkeyBinding musicHotkey = c.settings.musicHotkey,
         timerHotkey = c.settings.timerHotkey,
         previousHotkey = c.settings.previousHotkey,
@@ -1113,6 +1112,18 @@ class _HomeState extends State<Home> {
                                       if (Platform.isWindows) ...[
                                         const SizedBox(height: 20),
                                         const Divider(),
+                                        Text(
+                                            '置顶窗口透明度 ${(pinnedTransparency * 100).round()}%'),
+                                        Slider(
+                                            key: const ValueKey(
+                                                'pinned-transparency'),
+                                            value: pinnedTransparency,
+                                            max: Settings.maxPinnedTransparency,
+                                            divisions: 70,
+                                            label:
+                                                '${(pinnedTransparency * 100).round()}%',
+                                            onChanged: (v) => update(
+                                                () => pinnedTransparency = v)),
                                         const Text('全局快捷键（窗口最小化或在托盘时也有效）'),
                                         HotkeySetting(
                                             key: const ValueKey('music-hotkey'),
@@ -1262,6 +1273,8 @@ class _HomeState extends State<Home> {
                                           backgroundPath: background,
                                           backgroundOpacity: backgroundOpacity,
                                           cardTransparency: cardTransparency,
+                                          pinnedTransparency:
+                                              pinnedTransparency,
                                           musicHotkey: musicHotkey,
                                           timerHotkey: timerHotkey,
                                           previousHotkey: previousHotkey,

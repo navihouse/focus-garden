@@ -8,7 +8,6 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
-import 'package:window_manager/window_manager.dart';
 import 'data/store.dart';
 import 'automation_controller.dart';
 import 'domain/automation.dart';
@@ -366,10 +365,42 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setFocusPinned(bool pinned) async {
-    if (!Platform.isWindows) return;
-    await windowManager.setAlwaysOnTop(pinned);
+    if (!Platform.isWindows || focusPinned == pinned) return;
+    await native.invokeMethod<void>('setPinnedWindow',
+        {'pinned': pinned, 'opacity': 1 - settings.pinnedTransparency});
     focusPinned = pinned;
     notifyListeners();
+  }
+
+  Future<void> setPinnedTransparency(double value) async {
+    if (!value.isFinite ||
+        value < 0 ||
+        value > Settings.maxPinnedTransparency) {
+      throw const FormatException('置顶窗口透明度须在 0% 到 70% 之间。');
+    }
+    if (settings.pinnedTransparency == value) return;
+    await _persistSettings(
+        Settings.fromJson({...settings.toJson(), 'pinnedTransparency': value}));
+    notifyListeners();
+  }
+
+  Future<void> _persistSettings(Settings value) async {
+    final updateWindow =
+        focusPinned && settings.pinnedTransparency != value.pinnedTransparency;
+    if (updateWindow) {
+      await native.invokeMethod<void>(
+          'setPinnedWindowOpacity', {'opacity': 1 - value.pinnedTransparency});
+    }
+    try {
+      await store.put('settings', value.toJson());
+    } catch (_) {
+      if (updateWindow) {
+        await native.invokeMethod<void>('setPinnedWindowOpacity',
+            {'opacity': 1 - settings.pinnedTransparency});
+      }
+      rethrow;
+    }
+    settings = value;
   }
 
   Future<void> saveTask(TaskItem task) async {
@@ -717,14 +748,13 @@ class AppController extends ChangeNotifier {
     }
     final oldBackground = settings.backgroundPath;
     try {
-      await store.put('settings', value.toJson());
+      await _persistSettings(value);
     } catch (_) {
       if (Platform.isWindows && hotkeysChanged) {
         hotkeyStatus = await registerHotkeys(oldSettings, initial: true);
       }
       rethrow;
     }
-    settings = value;
     if (android) await native.invokeMethod('timerSettings', _breakSettings);
     notifyListeners();
     await discardUnusedBackground(oldBackground);

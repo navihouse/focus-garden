@@ -1,0 +1,31 @@
+#ifndef RUNNER_PINNED_FOCUS_WINDOW_H_
+#define RUNNER_PINNED_FOCUS_WINDOW_H_
+
+#include <windows.h>
+
+#include <optional>
+
+class PinnedFocusWindow {
+ public:
+  bool SetPinned(HWND window, bool pinned, double opacity);
+  bool SetOpacity(HWND window, double opacity);
+  bool StartDrag(HWND window);
+  std::optional<LRESULT> HandleMessage(HWND window, UINT message, WPARAM wparam,
+                                       LPARAM lparam) const;
+
+ private:
+  struct WindowState {
+    WINDOWPLACEMENT placement{};
+    LONG_PTR style = 0;
+    LONG_PTR extended_style = 0;
+    COLORREF color_key = 0;
+    BYTE alpha = 255;
+    DWORD layer_flags = 0;
+  };
+
+  bool Restore(HWND window);
+  std::optional<WindowState> original_;
+  bool compact_ = false;
+};
+
+#endif  // RUNNER_PINNED_FOCUS_WINDOW_H_
