@@ -43,3 +43,5 @@ python -m pip install Pillow pywin32
 python scripts/verify-pinned-window.py build/windows/x64/runner/Release/focus_garden.exe ../work/frosted-window-check
 flutter build windows --release --target lib/main.dart
 ```
+
+1.15.0 的 `test_support/morning_open_probe.dart` 使用真实 Windows 窗口和独立 SQLite 文件验证「今日开始」的首次展示。构建该入口后设置 `FOCUS_NATIVE_PROBE=1`，将 `FOCUS_MORNING_PROBE_DIR` 指向一个新的空目录。依次以 `FOCUS_MORNING_PROBE_MODE` 为 `tray`、`reopen`、`cold` 各运行一次同一程序，仅第一次传入 `--autostart`。三次共用该测试目录，分别检查隐藏自启后首次显示、同日重启和次日冷启动。每次生成同名 JSON 结果。验证结束后重新构建 `lib/main.dart`。

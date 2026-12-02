@@ -1,15 +1,15 @@
-# 专注花园 1.14.4 使用说明
+# 专注花园 1.15.0 使用说明
 
 Windows 与 Android 离线番茄钟，无需登录。任务、音乐及记录保存在设备本地。
 
-首次使用可从下方“开始专注”做起。各版本的功能变化与备份兼容说明见 [项目更新历史](https://github.com/navihouse/focus-garden/blob/v1.14.4/README.md#更新历史)。
+首次使用可从下方“开始专注”做起。各版本的功能变化与备份兼容说明见 [项目更新历史](https://github.com/navihouse/focus-garden/blob/v1.15.0/README.md#更新历史)。
 
 ## 安装与升级
 
-Windows 和 Android 的正式包均为 1.14.4（构建号 22）。[前往 GitHub 下载](https://github.com/navihouse/focus-garden/releases/tag/v1.14.4)
+Windows 和 Android 的正式包均为 1.15.0（构建号 23）。[前往 GitHub 下载](https://github.com/navihouse/focus-garden/releases/tag/v1.15.0)
 
-- **Windows** 下载 `FocusGarden-1.14.4-Windows-x64.zip`，完整解压后打开 `focus_garden.exe`，保留 DLL 与 `data` 文件夹。升级前在旧版托盘右键选择“保存并退出”，再从新目录启动。首次运行会添加开始菜单入口，按 Win 键搜索 FocusGarden 或“专注花园”即可打开。
-- **Android** 在手机上打开 `FocusGarden-1.14.4-Android.apk`。已有官方版本时，按系统提示选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
+- **Windows** 下载 `FocusGarden-1.15.0-Windows-x64.zip`，完整解压后打开 `focus_garden.exe`，保留 DLL 与 `data` 文件夹。升级前在旧版托盘右键选择“保存并退出”，再从新目录启动。首次运行会添加开始菜单入口，按 Win 键搜索 FocusGarden 或“专注花园”即可打开。
+- **Android** 在手机上打开 `FocusGarden-1.15.0-Android.apk`。已有官方版本时，按系统提示选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
 
 ## Windows 置顶计时小窗
 
@@ -70,6 +70,10 @@ Windows 和 Android 的正式包均为 1.14.4（构建号 22）。[前往 GitHub
 ### 今日开始
 
 开启每日发送并设置时间（默认 08:00），或点击“生成今日开始”。每天一封，AUTO 右上角红点表示有未读摘要，打开后清除该封未读状态。摘要保留生成时的任务快照，收件箱可查看历史；“查看任务”打开最新详情。
+
+开启「每日发送今日开始」后，每天第一次打开主窗口，就会直接看到详情。从 Windows 托盘或手机后台返回也算打开，按北京时间换日。在同一台设备上关闭详情之后，当天重启也不会再自动弹出。
+
+如果你打开得比发送时间早，详情会显示任务的即时预览。定时发送时，收件箱会收到按发送时任务状态生成的正式摘要，仍可通过未读红点查看。
 
 - 今日截止：今天截止的任务。
 - 昨日完成：昨天标记完成且当前仍完成的任务。
@@ -216,7 +220,7 @@ ColorOS 16 / 荣耀 400 MagicOS 10 仍需用户真机验收，旧系统继续使
 
 ## 开发
 
-Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。详见 [构建说明](https://github.com/navihouse/focus-garden/blob/v1.14.4/app/scripts/README.md)。
+Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。详见 [构建说明](https://github.com/navihouse/focus-garden/blob/v1.15.0/app/scripts/README.md)。
 
 ```powershell
 cd 'D:\Pomodoro Technique\app'

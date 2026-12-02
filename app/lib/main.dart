@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
@@ -9,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 import 'app_controller.dart';
+import 'automation_controller.dart';
 import 'automation_page.dart';
 import 'domain/automation.dart';
 import 'group_editor.dart';
@@ -74,6 +77,39 @@ class FocusApp extends StatefulWidget {
 class _FocusAppState extends State<FocusApp>
     with WindowListener, TrayListener, WidgetsBindingObserver {
   AppController get c => widget.controller;
+  final foreground = ValueNotifier(false);
+  int _windowCheck = 0;
+
+  void _setForeground(bool value) {
+    if (mounted) foreground.value = value;
+  }
+
+  Future<void> _checkWindow() async {
+    final check = ++_windowCheck;
+    final visible =
+        await windowManager.isVisible() && !await windowManager.isMinimized();
+    if (check == _windowCheck) _setForeground(visible);
+  }
+
+  @override
+  void onWindowEvent(String eventName) {
+    // ShowWindowAsync can finish after the first frame or tray callback.
+    if (eventName == 'show') unawaited(_checkWindow());
+    if (eventName == 'hide') onWindowBlur();
+  }
+
+  @override
+  void onWindowFocus() => unawaited(_checkWindow());
+
+  @override
+  void onWindowRestore() => unawaited(_checkWindow());
+
+  @override
+  void onWindowBlur() {
+    ++_windowCheck;
+    _setForeground(false);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -82,7 +118,24 @@ class _FocusAppState extends State<FocusApp>
       windowManager.addListener(this);
       trayManager.addListener(this);
       _prepareTray();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_checkWindow());
+      });
+    } else {
+      foreground.value =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (Platform.isWindows) {
+      windowManager.removeListener(this);
+      trayManager.removeListener(this);
+    }
+    foreground.dispose();
+    super.dispose();
   }
 
   Future<void> _prepareTray() async {
@@ -99,18 +152,23 @@ class _FocusAppState extends State<FocusApp>
 
   @override
   void onWindowMinimize() {
+    onWindowBlur();
     windowManager.hide();
   }
 
   @override
   void onWindowClose() {
+    onWindowBlur();
     windowManager.hide();
   }
 
   @override
-  void onTrayIconMouseDown() {
-    windowManager.show();
-    windowManager.focus();
+  void onTrayIconMouseDown() => unawaited(_showFromTray());
+
+  Future<void> _showFromTray() async {
+    await windowManager.show();
+    await windowManager.focus();
+    await _checkWindow();
   }
 
   @override
@@ -121,8 +179,7 @@ class _FocusAppState extends State<FocusApp>
   @override
   void onTrayMenuItemClick(MenuItem item) async {
     if (item.key == 'show') {
-      await windowManager.show();
-      await windowManager.focus();
+      await _showFromTray();
     }
     if (item.key == 'quit') {
       await c.shutdown();
@@ -133,6 +190,11 @@ class _FocusAppState extends State<FocusApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Windows reports native show/hide and focus/blur separately. Showing the
+    // tray window is an opening even when Windows denies keyboard activation.
+    if (!Platform.isWindows) {
+      _setForeground(state == AppLifecycleState.resumed);
+    }
     if (state == AppLifecycleState.resumed && c.android) {
       c.perform(() async {
         await c.pollAndroid();
@@ -170,13 +232,15 @@ class _FocusAppState extends State<FocusApp>
                 : c.settings.theme == 'dark'
                     ? ThemeMode.dark
                     : ThemeMode.system,
-            home: Home(c));
+            home: Home(c, foreground: foreground));
       });
 }
 
 class Home extends StatefulWidget {
   final AppController c;
-  const Home(this.c, {super.key});
+  final ValueListenable<bool> foreground;
+  const Home(this.c,
+      {super.key, this.foreground = const AlwaysStoppedAnimation(true)});
   @override
   State<Home> createState() => _HomeState();
 }
@@ -187,6 +251,108 @@ class _HomeState extends State<Home> {
   bool savingGroupOrder = false;
   final collapsedGroups = <String>{};
   AppController get c => widget.c;
+  AutomationController? _openingService;
+  String? _openingDay;
+  bool _checkingMorning = false;
+
+  void _captureOpening() {
+    _openingService = c.automation;
+    _openingDay =
+        widget.foreground.value && _openingService?.needsMorningOnOpen == true
+            ? _openingService!.morningDay
+            : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.foreground.addListener(_foregroundChanged);
+    _captureOpening();
+  }
+
+  void _foregroundChanged() => setState(_captureOpening);
+
+  @override
+  void didUpdateWidget(Home oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.foreground != widget.foreground) {
+      oldWidget.foreground.removeListener(_foregroundChanged);
+      widget.foreground.addListener(_foregroundChanged);
+    }
+    if (oldWidget.foreground != widget.foreground ||
+        _openingService != c.automation) {
+      _captureOpening();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.foreground.removeListener(_foregroundChanged);
+    super.dispose();
+  }
+
+  bool _eligible(AutomationController service) =>
+      mounted &&
+      widget.foreground.value &&
+      !c.focusPinned &&
+      service == c.automation &&
+      _openingDay == service.morningDay &&
+      service.needsMorningOnOpen;
+
+  void _scheduleMorning(bool currentRoute) {
+    final service = c.automation;
+    if (!currentRoute ||
+        _checkingMorning ||
+        service == null ||
+        !_eligible(service)) {
+      return;
+    }
+    _checkingMorning = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!_eligible(service) || ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        final opening = await service.prepareMorningOnOpen();
+        if (!mounted ||
+            opening == null ||
+            !_eligible(service) ||
+            opening.message.day != _openingDay ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        await showMorningDetails(context, c, opening.message,
+            isPreview: opening.isPreview,
+            onOpenTask: _openTaskById,
+            canPresent: () => _eligible(service),
+            onPresented: () {
+              _openingDay = null;
+              return service.markMorningOpened(opening.message.day,
+                  isPreview: opening.isPreview);
+            });
+      } catch (_) {
+        if (mounted) {
+          _openingDay = null;
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('今日开始未能自动提醒，可在 AUTO 中查看。')));
+        }
+      } finally {
+        _checkingMorning = false;
+        if (mounted &&
+            _openingDay != null &&
+            _eligible(service) &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          setState(() {});
+        }
+      }
+    });
+  }
+
+  Future<void> _openTaskById(String id) async {
+    final task = c.tasks.where((t) => t.id == id).firstOrNull;
+    if (task != null) await editTask(task);
+  }
+
   static const titles = ['专注', '任务', 'AUTO', '音乐库', '历史记录', '统计报告'];
   static const icons = [
     Icons.timelapse_rounded,
@@ -198,6 +364,7 @@ class _HomeState extends State<Home> {
   ];
   @override
   Widget build(BuildContext context) {
+    _scheduleMorning(ModalRoute.isCurrentOf(context) == true);
     if (c.focusPinned) {
       return PinnedFocusView(c,
           dial: Builder(builder: timerDial), controls: timerControls());
@@ -206,11 +373,8 @@ class _HomeState extends State<Home> {
     final body = switch (page) {
       0 => focusPage(),
       1 => taskPage(),
-      2 =>
-        AutomationPage(c, key: ObjectKey(c.automation), onOpenTask: (id) async {
-          final task = c.tasks.where((task) => task.id == id).firstOrNull;
-          if (task != null) await editTask(task);
-        }),
+      2 => AutomationPage(c,
+          key: ObjectKey(c.automation), onOpenTask: _openTaskById),
       3 => musicPage(),
       4 => HistoryPage(c),
       _ => ReportsPage(c)

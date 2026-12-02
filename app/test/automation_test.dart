@@ -192,6 +192,104 @@ void main() {
   });
 
   test(
+      'first opening before delivery previews live tasks; delivery takes a fresh snapshot',
+      () async {
+    clock = DateTime.utc(2026, 11, 12, 23, 59);
+    expect(await service.prepareMorningOnOpen(), isNull);
+    service.settings = const AutomationSettings(morningEnabled: true);
+    TaskItem due(String name) => TaskItem(
+        id: 'work',
+        name: name,
+        due: DateTime.utc(2026, 11, 13),
+        modified: clock);
+    rows = [due('before')];
+    final preview = (await service.prepareMorningOnOpen())!;
+    expect(preview.isPreview, isTrue);
+    expect(preview.message.dueToday.single['name'], 'before');
+    expect(await store.get('automation.inbox'), isNull);
+    expect(service.needsMorningOnOpen, isTrue,
+        reason: 'A prepared but undisplayed route can be presented later');
+
+    rows = [due('at delivery')];
+    clock = DateTime.utc(2026, 11, 13);
+    await service.checkSchedule();
+    await service.markMorningOpened(preview.message.day, isPreview: true);
+    expect(service.messages.single.dueToday.single['name'], 'at delivery');
+    expect(service.hasUnread, isTrue,
+        reason: 'Opening the preview cannot acknowledge a later snapshot');
+    expect(await service.prepareMorningOnOpen(), isNull);
+
+    await store.put('automation.settings', service.settings.toJson());
+    await service.shutdown();
+    service.dispose();
+    service = makeService();
+    await service.initialize();
+    expect(service.needsMorningOnOpen, isFalse);
+    expect(service.hasUnread, isTrue);
+    clock = DateTime.utc(2026, 11, 13, 16);
+    expect(service.morningDay, '2026-11-14');
+    await service.markRead('2026-11-13');
+    expect(service.needsMorningOnOpen, isTrue,
+        reason: 'Reading an old inbox entry does not acknowledge today');
+    expect((await service.prepareMorningOnOpen())!.message.day, '2026-11-14');
+  });
+
+  test(
+      'opening at delivery shares the scheduled snapshot and acknowledges once',
+      () async {
+    service.settings = const AutomationSettings(morningEnabled: true);
+    final opening = service.prepareMorningOnOpen();
+    await service.checkSchedule();
+    final delivered = (await opening)!;
+    expect(delivered.isPreview, isFalse);
+    expect(service.messages.length, 1);
+    expect(delivered.message.generatedAt, clock);
+    clock = clock.subtract(const Duration(minutes: 3));
+    final existing = (await service.prepareMorningOnOpen())!;
+    expect(existing.isPreview, isFalse,
+        reason:
+            'An existing delivery takes precedence even before the configured time');
+    expect(existing.message.generatedAt, delivered.message.generatedAt);
+    await service.markRead(existing.message.day);
+    expect(service.hasUnread, isFalse);
+    expect(service.needsMorningOnOpen, isFalse);
+    final firstRead = service.messages.single.readAt;
+    clock = clock.add(const Duration(minutes: 20));
+    await service.markMorningOpened(existing.message.day);
+    expect(service.messages.single.readAt, firstRead);
+    expect(await service.prepareMorningOnOpen(), isNull);
+  });
+
+  test(
+      'already-read legacy delivery suppresses opening without a new date marker',
+      () async {
+    await store.put('automation.inbox',
+        [buildMorningMessage([], clock).markRead(clock).toJson()]);
+    await store.put('automation.settings',
+        const AutomationSettings(morningEnabled: true).toJson());
+    await service.initialize();
+    expect(service.needsMorningOnOpen, isFalse);
+    expect(await service.prepareMorningOnOpen(), isNull);
+    expect(await store.get('automation.morningLastOpened'), isNull);
+  });
+
+  test('a failing presentation marker rolls back the inbox read', () async {
+    service.settings = const AutomationSettings(morningEnabled: true);
+    final delivered = (await service.prepareMorningOnOpen())!.message;
+    await store.customStatement(
+        "CREATE TRIGGER reject_presentation BEFORE INSERT ON state "
+        "WHEN NEW.id='automation.morningLastOpened' "
+        "BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+    await expectLater(
+        service.markMorningOpened(delivered.day), throwsA(anything));
+    expect(service.needsMorningOnOpen, isTrue);
+    expect(service.messages.single.unread, isTrue);
+    expect(
+        (await store.get('automation.inbox') as List).single['readAt'], isNull);
+    expect(await store.get('automation.morningLastOpened'), isNull);
+  });
+
+  test(
       'scraper JSON preserves exact deadline and rejects corrupt dates or duplicates',
       () {
     final payload = ScrapePayload.parse(scrapeFixture([studyFixture()]));

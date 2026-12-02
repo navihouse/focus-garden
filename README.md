@@ -4,19 +4,19 @@
 
 专注花园是一款面向 Windows 与 Android 的离线番茄钟。你可以围绕任务计时、播放已保存的本地音乐，再用周报、月报和年报回顾投入情况。无需注册账号，两端通过备份文件手动合并记录。
 
-**当前版本为 1.14.4（构建号 22），适用于 Windows 和 Android。** Windows 置顶计时小窗采用毛玻璃背景，后方窗口的颜色柔和透出，白色倒计时保持清晰。Android 同步提供新版 APK，可从专注页或系统计时通知查看进度。
+**当前版本为 1.15.0（构建号 23），适用于 Windows 和 Android。** 开启「今日开始」后，每天首次打开应用会直接展开任务摘要，可在详情中查看截止时间并打开对应任务。
 
 [下载与安装](#下载与安装) · [快速上手](#快速上手) · [功能亮点](#功能亮点) · [常用操作](#常用操作) · [更新历史](#更新历史)
 
 ## 下载与安装
 
-选择对应平台的文件，或查看 [1.14.4 发布说明与完整附件](https://github.com/navihouse/focus-garden/releases/tag/v1.14.4)。
+选择对应平台的文件，或查看 [1.15.0 发布说明与完整附件](https://github.com/navihouse/focus-garden/releases/tag/v1.15.0)。
 
 | 平台 | 下载文件 | 如何安装 |
 | --- | --- | --- |
-| Windows 10 / 11，64 位 | [下载 Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v1.14.4/FocusGarden-1.14.4-Windows-x64.zip) | **完整解压**后运行 `focus_garden.exe`，保留同目录的 DLL 和 `data` 文件夹 |
-| Android 8.0 及以上 | [下载 Android APK](https://github.com/navihouse/focus-garden/releases/download/v1.14.4/FocusGarden-1.14.4-Android.apk) | 在手机上打开 APK，首次安装按提示操作，已有官方版本可选择“更新” |
-| 完整性校验 | [下载 SHA-256 校验文件](https://github.com/navihouse/focus-garden/releases/download/v1.14.4/FocusGarden-1.14.4-SHA256SUMS.txt) | 将下载文件的 SHA-256 与清单中同名条目核对 |
+| Windows 10 / 11，64 位 | [下载 Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v1.15.0/FocusGarden-1.15.0-Windows-x64.zip) | **完整解压**后运行 `focus_garden.exe`，保留同目录的 DLL 和 `data` 文件夹 |
+| Android 8.0 及以上 | [下载 Android APK](https://github.com/navihouse/focus-garden/releases/download/v1.15.0/FocusGarden-1.15.0-Android.apk) | 在手机上打开 APK，首次安装按提示操作，已有官方版本可选择“更新” |
+| 完整性校验 | [下载 SHA-256 校验文件](https://github.com/navihouse/focus-garden/releases/download/v1.15.0/FocusGarden-1.15.0-SHA256SUMS.txt) | 将下载文件的 SHA-256 与清单中同名条目核对 |
 
 **从旧版升级**时，Windows 先在旧版系统托盘右键选择“保存并退出”，再从新解压的目录启动。Android 直接覆盖安装可保留本机数据。若打算卸载或清除应用数据，请先导出任务和专注记录备份，并自行保留音乐原文件。
 
@@ -70,6 +70,8 @@ Android 首次使用时，在专注页点击“开启提醒权限”，按提示
 ### AUTO：今日开始与学习平台采集
 
 导航栏在“任务”下方增加 **AUTO**。在“今日开始”开启每日发送，设置时间（默认 08:00，北京时间），或点击“生成今日开始”。新摘要出现后，AUTO 右上角显示红点；打开摘要后标记已读。收件箱保留发送时的任务快照，可点击“查看任务”打开最新详情。
+
+开启每日发送后，每个北京时间自然日首次打开主窗口，或首次从托盘、手机后台返回时，会自动展开当天的完整详情。关闭后，当天再次打开应用也不会重复弹出。早于发送时间打开时，先显示当时的任务预览；到了设定时间，正式摘要仍会进入收件箱并显示未读红点。若摘要已经发送，直接展开该封摘要并标记已读。
 
 - **今日截止**：截止日期为今天的任务。
 - **昨日完成**：昨天标记完成、当前仍为完成状态的任务。
@@ -218,6 +220,11 @@ Windows 关闭系统透明效果或启用高对比度时，小窗使用深灰实
 ## 更新历史
 
 以下按新到旧整理。1.5.0 起可查看对应 GitHub Release；更早版本依据 Git 提交与当时交付记录整理，历史版本是否可下载以 [Releases 列表](https://github.com/navihouse/focus-garden/releases) 为准。
+
+### [1.15.0](https://github.com/navihouse/focus-garden/releases/tag/v1.15.0) · 2026-12-02
+
+- 「今日开始」可在电脑或手机每天首次打开时自动展开，直接查看今日截止、昨日完成和昨日截止仍未完成的任务。
+- 早于发送时间打开时显示即时预览。正式摘要按原时间生成，当天的自动弹窗只显示一次。
 
 ### [1.14.4](https://github.com/navihouse/focus-garden/releases/tag/v1.14.4) · 2026-12-02
 

@@ -33,6 +33,7 @@ class AutomationController extends ChangeNotifier {
   String error = '';
   bool scraping = false, _checking = false, _closed = false;
   String? _attemptedDay;
+  String? _lastMorningOpened;
   Timer? _timer;
   Future<void>? _activeRun;
 
@@ -50,6 +51,13 @@ class AutomationController extends ChangeNotifier {
         now = now ?? DateTime.now;
 
   bool get hasUnread => messages.any((message) => message.unread);
+  String get morningDay => dayKey(beijing(now()));
+  bool get needsMorningOnOpen => _needsMorningOn(morningDay);
+  bool _needsMorningOn(String day) =>
+      !_closed &&
+      settings.morningEnabled &&
+      _lastMorningOpened != day &&
+      !messages.any((message) => message.day == day && !message.unread);
   String? get lastScheduledDay => scrapeStatus['scheduledDay'] as String?;
   DateTime? get nextMorning => !settings.morningEnabled
       ? null
@@ -67,6 +75,8 @@ class AutomationController extends ChangeNotifier {
       final saved = await store.get('automation.settings');
       if (saved != null) settings = AutomationSettings.fromJson(asJson(saved));
       messages = _decodeMessages(await store.get('automation.inbox'));
+      final opened = await store.get('automation.morningLastOpened');
+      _lastMorningOpened = opened is String ? opened : null;
       scrapeStatus = asJson(await store.get('automation.scrapeStatus') ?? {});
       final imported = asJson(await store.get('automation.imports') ?? {});
       if (imported.isNotEmpty) {
@@ -116,7 +126,7 @@ class AutomationController extends ChangeNotifier {
       if (settings.morningEnabled &&
           hasReachedTime(current, settings.morningMinute) &&
           !messages.any((message) => message.day == today)) {
-        await generateMorning();
+        await _generateMorning(scheduled: true);
       }
       final scraperNow = now().toUtc();
       final scraperDay = dayKey(beijing(scraperNow));
@@ -137,11 +147,19 @@ class AutomationController extends ChangeNotifier {
     }
   }
 
-  Future<void> generateMorning() async {
+  Future<void> generateMorning() => _generateMorning(scheduled: false);
+
+  Future<void> _generateMorning({required bool scheduled}) async {
     if (_closed) return;
-    final current = now().toUtc();
-    final today = dayKey(beijing(current));
     await serialize(() async {
+      final current = now().toUtc();
+      if (_closed ||
+          (scheduled &&
+              (!settings.morningEnabled ||
+                  !hasReachedTime(current, settings.morningMinute)))) {
+        return;
+      }
+      final today = dayKey(beijing(current));
       List<MorningMessage>? next;
       await store.transaction(() async {
         final saved = _decodeMessages(await store.get('automation.inbox'));
@@ -157,15 +175,53 @@ class AutomationController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> markRead(String day) async {
+  Future<({MorningMessage message, bool isPreview})?>
+      prepareMorningOnOpen() async {
+    final current = now().toUtc();
+    final day = dayKey(beijing(current));
+    if (!_needsMorningOn(day)) return null;
+    var message = messages.where((m) => m.day == day).firstOrNull;
+    if (message == null && !hasReachedTime(current, settings.morningMinute)) {
+      // An early look reflects current tasks. The timed delivery still takes
+      // its own snapshot at the configured send time.
+      return (message: buildMorningMessage(tasks(), current), isPreview: true);
+    }
+    if (message == null) {
+      await _generateMorning(scheduled: true);
+      if (morningDay != day || !needsMorningOnOpen) return null;
+      message = messages.where((m) => m.day == day).firstOrNull;
+    }
+    return message == null ? null : (message: message, isPreview: false);
+  }
+
+  Future<void> markRead(String day) => markMorningOpened(day);
+
+  Future<void> markMorningOpened(String day, {bool isPreview = false}) async {
     if (_closed) return;
     await serialize(() async {
-      final saved = _decodeMessages(await store.get('automation.inbox'));
-      final next = saved
-          .map((m) => m.day == day && m.unread ? m.markRead(now().toUtc()) : m)
-          .toList();
-      await store.put('automation.inbox', next.map((m) => m.toJson()).toList());
-      messages = next;
+      final current = now().toUtc();
+      List<MorningMessage>? next;
+      final today = dayKey(beijing(current));
+      var recorded = false;
+      await store.transaction(() async {
+        if (!isPreview) {
+          final saved = _decodeMessages(await store.get('automation.inbox'));
+          final index = saved.indexWhere((m) => m.day == day);
+          if (index < 0) return;
+          if (saved[index].unread) {
+            saved[index] = saved[index].markRead(current);
+            await store.put(
+                'automation.inbox', saved.map((m) => m.toJson()).toList());
+          }
+          next = saved;
+        }
+        if (day == today && _lastMorningOpened != day) {
+          await store.put('automation.morningLastOpened', day);
+          recorded = true;
+        }
+      });
+      if (next != null) messages = next!;
+      if (recorded) _lastMorningOpened = day;
     });
     _notify();
   }

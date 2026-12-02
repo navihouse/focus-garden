@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,86 @@ import 'domain/automation.dart';
 import 'domain/models.dart';
 import 'domain/reports.dart';
 import 'study_scraper.dart';
+
+String _stamp(DateTime value) {
+  final civil = beijing(value);
+  return '${dayKey(civil)} ${minuteLabel(civil.hour * 60 + civil.minute)}';
+}
+
+Future<void> showMorningDetails(
+    BuildContext context, AppController controller, MorningMessage message,
+    {bool isPreview = false,
+    required Future<void> Function(String) onOpenTask,
+    required Future<void> Function() onPresented,
+    bool Function()? canPresent}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final rendered = Completer<void>();
+  final route = DialogRoute<void>(
+      context: context,
+      builder: (ctx) {
+        if (!rendered.isCompleted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!rendered.isCompleted) rendered.complete();
+          });
+        }
+        List<Widget> section(String title, List<Json> tasks) => [
+              const SizedBox(height: 18),
+              Text('$title · ${tasks.length}',
+                  style: Theme.of(ctx).textTheme.titleMedium),
+              if (tasks.isEmpty)
+                const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('暂无任务')),
+              for (final task in tasks)
+                ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(task['name'] as String),
+                    subtitle: Text((task['category'] as String).isEmpty
+                        ? task['deadline'] as String
+                        : '${task['category']}\n${task['deadline']}'),
+                    trailing: controller.tasks.any((t) => t.id == task['id'])
+                        ? IconButton(
+                            tooltip: '查看任务',
+                            icon: const Icon(Icons.open_in_new),
+                            onPressed: () => onOpenTask(task['id'] as String))
+                        : null),
+            ];
+        return AlertDialog(
+            key: ValueKey('morning-detail-${message.day}'),
+            title: Text('今日开始 · ${message.day}'),
+            content: SizedBox(
+                width: 640,
+                height: MediaQuery.sizeOf(ctx).height * .6,
+                child: ListView(children: [
+                  Text(
+                      '${isPreview ? '预览于' : '发送于'} ${_stamp(message.generatedAt)}'),
+                  const SizedBox(height: 8),
+                  Text(isPreview
+                      ? '以下为打开时的任务状态，正式摘要将按设定时间发送。'
+                      : '以下内容保留发送时的任务状态。昨日未完成仅统计昨天截止且发送时仍未完成的任务。'),
+                  ...section('今日截止', message.dueToday),
+                  ...section('昨日完成', message.completedYesterday),
+                  ...section('昨日未完成', message.unfinishedYesterday),
+                ])),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx), child: const Text('关闭'))
+            ]);
+      });
+  final closed = navigator.push(route);
+  // A hidden launch or a dialog displaced before its first frame is still unseen.
+  await Future.any<void>([rendered.future, closed]);
+  if (!route.isActive) return;
+  if (!route.isCurrent || canPresent?.call() == false) {
+    navigator.removeRoute(route);
+    return;
+  }
+  try {
+    await onPresented();
+  } finally {
+    await closed;
+  }
+}
 
 class AutomationPage extends StatefulWidget {
   final AppController controller;
@@ -21,11 +102,6 @@ class _AutomationPageState extends State<AutomationPage> {
   bool scraperPage = false, busy = false;
   String notice = '';
   AutomationController? get auto => widget.controller.automation;
-
-  String stamp(DateTime value) {
-    final civil = beijing(value);
-    return '${dayKey(civil)} ${minuteLabel(civil.hour * 60 + civil.minute)}';
-  }
 
   Future<void> execute(Future<void> Function() action) async {
     if (busy) return;
@@ -98,62 +174,15 @@ class _AutomationPageState extends State<AutomationPage> {
         const SizedBox(height: 12),
         Text(service.nextMorning == null
             ? '每日发送尚未开启。'
-            : '下次发送 ${stamp(service.nextMorning!)}'),
+            : '下次发送 ${_stamp(service.nextMorning!)}'),
         const SizedBox(height: 6),
-        const Text('软件打开或托盘运行时执行，重开后补发当天已到时间的摘要，每天一封。'),
+        const Text('开启后，每天首次打开会展开详情。早于发送时间时先展示预览。正式摘要每天一封，重开后可补发当天的摘要。'),
       ]);
 
-  Future<void> openMessage(MorningMessage message) async {
-    final service = auto!;
-    await execute(() async {
-      await service.markRead(message.day);
-      if (!mounted) return;
-      await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-                title: Text('今日开始 · ${message.day}'),
-                content: SizedBox(
-                    width: 640,
-                    height: MediaQuery.sizeOf(ctx).height * .6,
-                    child: ListView(children: [
-                      Text('发送于 ${stamp(message.generatedAt)}'),
-                      const SizedBox(height: 8),
-                      const Text('以下内容保留发送时的任务状态。昨日未完成仅统计昨天截止且发送时仍未完成的任务。'),
-                      ...messageSection('今日截止', message.dueToday),
-                      ...messageSection('昨日完成', message.completedYesterday),
-                      ...messageSection('昨日未完成', message.unfinishedYesterday),
-                    ])),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('关闭'))
-                ],
-              ));
-    });
-  }
-
-  List<Widget> messageSection(String title, List<Json> tasks) => [
-        const SizedBox(height: 18),
-        Text('$title · ${tasks.length}',
-            style: Theme.of(context).textTheme.titleMedium),
-        if (tasks.isEmpty)
-          const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12), child: Text('暂无任务')),
-        for (final task in tasks)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(task['name'] as String),
-            subtitle: Text((task['category'] as String).isEmpty
-                ? task['deadline'] as String
-                : '${task['category'] as String}\n${task['deadline'] as String}'),
-            trailing: widget.controller.tasks.any((t) => t.id == task['id'])
-                ? IconButton(
-                    tooltip: '查看任务',
-                    icon: const Icon(Icons.open_in_new),
-                    onPressed: () => widget.onOpenTask(task['id'] as String))
-                : null,
-          ),
-      ];
+  Future<void> openMessage(MorningMessage message) =>
+      execute(() => showMorningDetails(context, widget.controller, message,
+          onOpenTask: widget.onOpenTask,
+          onPresented: () => auto!.markRead(message.day)));
 
   List<Widget> morningCards(AutomationController service) => [
         morningSettings(service),
@@ -488,7 +517,7 @@ class _AutomationPageState extends State<AutomationPage> {
             const SizedBox(height: 12),
             Text(service.nextScrape == null
                 ? '每日采集尚未开启。'
-                : '下次采集 ${stamp(service.nextScrape!)}'),
+                : '下次采集 ${_stamp(service.nextScrape!)}'),
             const SizedBox(height: 8),
             const Text('在软件打开或托盘运行时执行，重开后补跑当天已到时间的采集。'),
           ] else
@@ -525,7 +554,7 @@ class _AutomationPageState extends State<AutomationPage> {
           const SizedBox(height: 8),
           Text(service.scrapeStatus['lastRunAt'] == null
               ? '暂无采集记录'
-              : stamp(utc(service.scrapeStatus['lastRunAt'] as String))),
+              : _stamp(utc(service.scrapeStatus['lastRunAt'] as String))),
           if (service.scrapeStatus['summary'] != null)
             Text(service.scrapeStatus['summary'] as String),
           if ((service.scrapeStatus['error'] as String? ?? '').isNotEmpty)
