@@ -35,10 +35,11 @@ Android：创建自己的签名密钥，在 `android/key.properties` 中配置 `
 
 1.14.0 新增 `python app/test_support/test_scraper_expiry.py`，使用固定日期验证 7 / 30 天、闰月边界、完成状态、忽略计数及命令行参数，测试不联网。`flutter test` 验证同一套导入过滤及截止日期自动进入时间选择、全天、取消和窄屏布局。
 
-1.14.3 的 Windows 置顶小窗探针需要可交互桌面、Python 的 Tkinter 和 pywin32。在 `app` 目录运行以下命令，结果目录须为空。探针会用受控黑白背景核对三档桌面透视、倒计时文字的可见性，以及普通窗口和最大化窗口的还原。验证完成后，重新构建正式入口再打包。
+1.14.4 的 Windows 毛玻璃探针需要可交互的桌面和带 Tkinter 的 Python 环境。在 `app` 目录运行以下命令，将结果写入空目录。探针在置顶窗口下方交替显示宽、窄条纹，分别测量两种图案的对比度变化，以验证背景模糊。它还检查透明度调节、前景数字可见性以及普通窗口和最大化窗口的还原。结果目录会包含测量数据和使用测试图案生成的预览图。最后一条命令重新构建正式入口，供后续打包。
 
 ```powershell
 flutter build windows --release --target test_support/pinned_window_probe.dart
-python scripts/verify-pinned-window.py build/windows/x64/runner/Release/focus_garden.exe ../work/pinned-window-check
+python -m pip install Pillow pywin32
+python scripts/verify-pinned-window.py build/windows/x64/runner/Release/focus_garden.exe ../work/frosted-window-check
 flutter build windows --release --target lib/main.dart
 ```

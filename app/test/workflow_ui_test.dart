@@ -105,6 +105,68 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets('glass foreground stays neutral on a $brightness theme',
+        (tester) async {
+      await desktop(tester);
+      tester.view.physicalSize = const Size(402, 358);
+      final c = AppController()..focusPinned = true;
+      addTearDown(c.dispose);
+      Future<void> render() async {
+        await tester.pumpWidget(MaterialApp(
+            theme: ThemeData(
+                brightness: brightness, colorSchemeSeed: Colors.green),
+            home: Home(c)));
+        await tester.pumpAndSettle();
+      }
+
+      await render();
+      final surface = tester.widget<Material>(field('pinned-glass-surface'));
+      expect(surface.type, MaterialType.transparency);
+      final decoration =
+          (surface.child! as DecoratedBox).decoration as BoxDecoration;
+      expect(decoration.gradient, isNull);
+      expect(decoration.borderRadius, BorderRadius.circular(8));
+      expect(decoration.color, isNull);
+      final dial = find.byType(CircularProgressIndicator);
+      expect(
+          tester.widget<CircularProgressIndicator>(dial).color, Colors.white);
+      expect(
+          tester.widget<Text>(find.text('25:00')).style?.color, Colors.white);
+      expect(Theme.of(tester.element(find.text('开始专注'))).colorScheme.primary,
+          Colors.white);
+
+      c.engine.startRest(60, c.clock.elapsedMilliseconds);
+      await render();
+      expect(find.text('休息'), findsOneWidget);
+      expect(
+          tester.widget<CircularProgressIndicator>(dial).color, Colors.white);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+      'unavailable native glass uses an opaque neutral surface with active controls',
+      (tester) async {
+    await desktop(tester);
+    tester.view.physicalSize = const Size(402, 358);
+    final c = AppController()
+      ..focusPinned = true
+      ..pinnedGlassAvailable = false;
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(home: Home(c)));
+    await tester.pumpAndSettle();
+    final surface = tester.widget<Material>(field('pinned-glass-surface'));
+    final decoration =
+        (surface.child! as DecoratedBox).decoration as BoxDecoration;
+    expect(decoration.color, const Color(0xff272727));
+    expect(tester.widget<Text>(find.text('25:00')).style?.color, Colors.white);
+    expect(find.text('开始专注').hitTestable(), findsOneWidget);
+    expect(
+        find.byWidgetPredicate((w) => w is FilledButton && w.onPressed != null),
+        findsOneWidget);
+  });
+
   testWidgets(
       'compact timer controls, dragging and opacity menu work in the pinned window',
       (tester) async {

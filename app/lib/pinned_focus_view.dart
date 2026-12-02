@@ -16,11 +16,29 @@ class PinnedFocusView extends StatefulWidget {
 }
 
 class _PinnedFocusViewState extends State<PinnedFocusView> {
+  static final _glassTheme = ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: Colors.grey,
+      brightness: Brightness.dark,
+      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+    ).copyWith(
+      primary: Colors.white,
+      onPrimary: const Color(0xff262626),
+      onSurface: Colors.white,
+      outline: Colors.white70,
+      surfaceContainerHighest: const Color(0x50ffffff),
+    ),
+    popupMenuTheme: const PopupMenuThemeData(
+      color: Color(0xff353535),
+      surfaceTintColor: Colors.transparent,
+    ),
+  );
+
   bool overMenuCorner = false;
 
   void unpin() => widget.c.perform(() => widget.c.setFocusPinned(false));
 
-  void showOptions(Offset position) {
+  void showOptions(BuildContext context, Offset position) {
     final c = widget.c;
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
@@ -46,29 +64,28 @@ class _PinnedFocusViewState extends State<PinnedFocusView> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+  Widget build(BuildContext context) =>
+      Theme(data: _glassTheme, child: Builder(builder: _buildGlass));
+
+  Widget _buildGlass(BuildContext context) {
     return CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): unpin},
         child: Focus(
             autofocus: true,
             child: Material(
-                color: colors.surface,
+                key: const ValueKey('pinned-glass-surface'),
+                type: MaterialType.transparency,
                 child: DecoratedBox(
                     decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              colors.surfaceContainerLow,
-                              colors.surface
-                            ]),
-                        border: Border.all(
-                            width: 1,
-                            color: colors.onSurface.withValues(alpha: .12))),
+                        color: widget.c.pinnedGlassAvailable
+                            ? null
+                            : const Color(0xff272727),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0x65ffffff))),
                     child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onSecondaryTapUp: (e) => showOptions(e.globalPosition),
+                        onSecondaryTapUp: (e) =>
+                            showOptions(context, e.globalPosition),
                         child: Stack(children: [
                           Positioned.fill(
                               child: GestureDetector(
@@ -112,9 +129,13 @@ class _PinnedFocusViewState extends State<PinnedFocusView> {
                                                     final box = corner
                                                             .findRenderObject()!
                                                         as RenderBox;
-                                                    showOptions(box
-                                                        .localToGlobal(Offset(0,
-                                                            box.size.height)));
+                                                    showOptions(
+                                                        context,
+                                                        box.localToGlobal(
+                                                            Offset(
+                                                                0,
+                                                                box.size
+                                                                    .height)));
                                                   }))
                                           : null))),
                         ]))))));

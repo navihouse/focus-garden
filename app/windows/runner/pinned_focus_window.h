@@ -10,8 +10,9 @@ class PinnedFocusWindow {
   bool SetPinned(HWND window, bool pinned, double opacity);
   bool SetOpacity(HWND window, double opacity);
   bool StartDrag(HWND window);
+  bool HasGlass() const { return glass_available_; }
   std::optional<LRESULT> HandleMessage(HWND window, UINT message, WPARAM wparam,
-                                       LPARAM lparam) const;
+                                       LPARAM lparam);
 
  private:
   struct WindowState {
@@ -21,9 +22,14 @@ class PinnedFocusWindow {
     COLORREF color_key = 0;
     BYTE alpha = 255;
     DWORD layer_flags = 0;
+    int corner_preference = 0;
   };
 
   bool Restore(HWND window);
+  bool ClipGlass(HWND window, int width, int height);
+  SIZE clip_size_{};
+  bool compositor_corners_ = false;
+  bool glass_available_ = false;
   std::optional<WindowState> original_;
   bool compact_ = false;
 };

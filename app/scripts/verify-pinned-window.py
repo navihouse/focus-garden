@@ -1,7 +1,7 @@
-"""Windows compositor regression probe. Requires pywin32 and an interactive desktop.
+"""Windows compositor regression probe. Requires pywin32, Pillow and an interactive desktop.
 
 Build test_support/pinned_window_probe.dart; pass that executable and an empty
-results directory. Only the isolated probe and our own solid test window are used.
+results directory. Only the isolated probe and our own patterned test window are used.
 """
 import argparse
 import ctypes
@@ -10,7 +10,10 @@ import os
 from pathlib import Path
 import subprocess
 import time
+import struct
 import tkinter
+
+from PIL import Image, ImageChops, ImageStat
 
 import win32con as con
 import win32gui as gui
@@ -22,60 +25,170 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def screen_samples(point, width=1, height=1):
-    # Capture only the measured probe region, including layered windows.
+def capture(rect):
+    left, top, right, bottom = rect
+    w, h = right - left, bottom - top
     screen = gui.GetDC(0)
     memory = gui.CreateCompatibleDC(screen)
-    bitmap = gui.CreateCompatibleBitmap(screen, width, height)
+    bitmap = gui.CreateCompatibleBitmap(screen, w, h)
     previous = gui.SelectObject(memory, bitmap)
     try:
-        gui.BitBlt(memory, 0, 0, width, height, screen, *point, con.SRCCOPY | 0x40000000)
-        values = []
-        for y in range(0, height, 3):
-            for x in range(0, width, 3):
-                pixel = gui.GetPixel(memory, x, y)
-                values.append(sum((pixel >> shift) & 255 for shift in (0, 8, 16)) / 3)
-        return values
+        try:
+            gui.BitBlt(memory, 0, 0, w, h, screen, left, top, con.SRCCOPY | 0x40000000)
+        finally:
+            gui.SelectObject(memory, previous)
+        # A negative height returns top-down BGRX pixels. Only this test rectangle
+        # is transferred; no full screen capture or clipboard is involved.
+        header = ctypes.create_string_buffer(
+            struct.pack('<IiiHHIIiiII4x', 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0))
+        pixels = ctypes.create_string_buffer(4 * w * h)
+        lines = ctypes.windll.gdi32.GetDIBits(ctypes.c_void_p(int(memory)), ctypes.c_void_p(int(bitmap)),
+                                               0, h, pixels, header, 0)
+        check(lines == h, 'Could not capture the compositor test rectangle')
+        return Image.frombytes('RGB', (w, h), pixels.raw, 'raw', 'BGRX')
     finally:
-        gui.SelectObject(memory, previous)
         gui.DeleteObject(bitmap)
         gui.DeleteDC(memory)
         gui.ReleaseDC(0, screen)
 
 
-def backdrop_difference(window, fixture):
-    left, top, right, bottom = gui.GetWindowRect(window)
-    width, height = right - left, bottom - top
-    point = (left + width // 10, top + height // 2)
+def intersects(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def visible_over(rect):
+    # Enumerate in Z order and exclude virtual-desktop cloaked surfaces.
+    visible = []
+
+    def visit(hwnd, _):
+        if gui.IsWindowVisible(hwnd) and intersects(gui.GetWindowRect(hwnd), rect):
+            cloaked = ctypes.c_uint()
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(ctypes.c_void_p(hwnd), 14,
+                                                       ctypes.byref(cloaked), 4)
+            if not cloaked.value:
+                visible.append(hwnd)
+        return True
+
+    gui.EnumWindows(visit, None)
+    return visible
+
+
+def sample_material(window, fixture, canvas, stage, folder):
+    rect = gui.GetWindowRect(window)
+    left, top, right, bottom = rect
+    w, h = right - left, bottom - top
+    pad = max(160, w // 3)  # Surround the blur kernel with controlled colors too.
+    width, height = w + 2 * pad, h + 2 * pad
+    pid = win32process.GetWindowThreadProcessId(window)[1]
+    fixture.geometry(f'{width}x{height}')
     fixture.deiconify()
     fixture.update()
-    handle = gui.GetAncestor(fixture.winfo_id(), con.GA_ROOT)
-    gui.SetWindowPos(handle, window, left, top, width, height, con.SWP_NOACTIVATE)
-    samples = []
+    back = gui.GetAncestor(fixture.winfo_id(), con.GA_ROOT)
+    owned = [hwnd for hwnd in visible_over(rect)
+             if win32process.GetWindowThreadProcessId(hwnd)[1] == pid]
+    check(window in owned, 'Cannot locate visible probe before measurement')
+    gui.SetWindowPos(back, owned[-1], left - pad, top - pad, width, height, con.SWP_NOACTIVATE)
+    fixture.update()
+
+    def verify_coverage(crop):
+        x, y = gui.ClientToScreen(canvas.winfo_id(), (0, 0))
+        cw, ch = canvas.winfo_width(), canvas.winfo_height()
+        check(x <= crop[0] and y <= crop[1] and x + cw >= crop[2] and y + ch >= crop[3],
+              'Test backdrop does not cover the capture bounds')
+        stack = visible_over(crop)
+        check(back in stack and window in stack[:stack.index(back)],
+              'Test fixture and glass are not in the expected Z order')
+        check(all(win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                  for hwnd in stack[:stack.index(back)]), 'Another window overlaps the test fixture')
+
+    def snap(crop=rect):
+        fixture.update()
+        ctypes.windll.dwmapi.DwmFlush()
+        time.sleep(.25)
+        verify_coverage(crop)
+        frame = capture(crop)
+        verify_coverage(crop)
+        return frame
+
+    def solid(color):
+        canvas.delete('all')
+        canvas.configure(background=color)
+        return snap()
+
+    def pattern(step, phase):
+        canvas.delete('all')
+        canvas.configure(background='black')
+        for x in range(phase - 2 * step, width, 2 * step):
+            canvas.create_rectangle(x, 0, x + step, height, outline='', fill='white')
+        return snap()
+
+    # Measure the same clear patch left of the dial in each frame. Subtract
+    # complementary patterns so fixed tint, grain and edge lighting cancel.
+    patch = (w * 7 // 100, h * 42 // 100, w * 12 // 100, h * 55 // 100)
+
+    def difference(first, second):
+        return ImageStat.Stat(ImageChops.difference(first.crop(patch), second.crop(patch))
+                              .convert('L')).mean[0]
+
     try:
-        for color in ('black', 'white'):
-            fixture.configure(background=color)
-            fixture.update()
-            ctypes.windll.dwmapi.DwmFlush()
-            time.sleep(.2)
-            check(gui.GetAncestor(gui.WindowFromPoint(point), con.GA_ROOT) == window,
-                  'Probe is occluded at the measurement point')
-            samples.append(screen_samples(point)[0])
-        # A blank layered rectangle also responds to background changes. Check
-        # that the Flutter countdown itself remains visible through composition.
-        origin = (left + int(width * .34), top + int(height * .37))
-        clock_width, clock_height = int(width * .32), int(height * .10)
-        for dx in (0, clock_width // 2, clock_width - 1):
-            for dy in (0, clock_height // 2, clock_height - 1):
-                above = gui.WindowFromPoint((origin[0] + dx, origin[1] + dy))
-                check(gui.GetAncestor(above, con.GA_ROOT) == window,
-                      'Countdown region occluded during verification')
-        clock = screen_samples(origin, clock_width, clock_height)
-        clock_contrast = round(max(clock) - min(clock))
+        dark, bright = solid('black'), solid('white')
+        response = difference(dark, bright)
+        # Measure the outermost pixels and a second inset closer to the
+        # antialiased arc. The corner radius varies with Windows/DPI.
+        # Compare a pair of solid fixtures to allow for the desktop shadow.
+        delta = ImageChops.difference(dark, bright).convert('L')
+        inset = max(1, round(2 * w / 402))
+        outer_corner = [
+            round(ImageStat.Stat(delta.crop((x, y, x+2, y+2))).mean[0], 1)
+            for x in (0, w-2) for y in (0, h-2)
+        ]
+        inner_corner = [
+            round(ImageStat.Stat(delta.crop((x-1, y-1, x+2, y+2))).mean[0], 1)
+            for x in (inset, w-1-inset) for y in (inset, h-1-inset)
+        ]
+        # A neutral fixture must not acquire the old theme's green accent.
+        red, green, blue = dark.split()
+        lightest = ImageChops.lighter(red, ImageChops.lighter(green, blue))
+        darkest = ImageChops.darker(red, ImageChops.darker(green, blue))
+        chroma = ImageChops.subtract(lightest, darkest).histogram()
+        colored_fraction = sum(chroma[25:]) / (w*h)
+        clock = (w * 34 // 100, h * 37 // 100, w * 66 // 100, h * 47 // 100)
+        ink = dark.crop(clock).convert('L').getextrema()[1]
+        lo, hi = bright.crop(clock).convert('L').getextrema()
+        measurement = dict(backdropChange=round(response, 1), cornerResponse=outer_corner,
+                           cornerInsetResponse=inner_corner,
+                           clockInk=ink, clockContrast=hi-lo,
+                           tintedFraction=round(colored_fraction, 4))
+        if stage != 'opaque':
+            # Place our sample in the middle of a broad stripe, then reverse the
+            # black and white. Uniform alpha transfers broad and fine detail
+            # equally; real blur transfers broad fields while averaging fine bars.
+            wide_step = w // 2
+            center = pad + (patch[0] + patch[2]) // 2
+            phase = (center - wide_step // 2) % (2 * wide_step)
+            broad = difference(pattern(wide_step, phase), pattern(wide_step, phase + wide_step))
+            fine_step = max(2, round(w / 160))
+            fine = difference(pattern(fine_step, 0), pattern(fine_step, fine_step))
+            measurement.update(coarseContrast=round(broad, 1), fineContrast=round(fine, 1))
+        if stage in ('pinned', 'transparent'):
+            # Test art deliberately has hard edges; all softening inside the
+            # card must come from the running application. The fixture extends
+            # past the rounded corners and the screenshot border.
+            canvas.delete('all')
+            canvas.configure(background='#283346')
+            canvas.create_polygon(0, height, width, 0, width, height, fill='#708093', outline='')
+            canvas.create_oval(pad-w//2, pad+h//2, pad+w*3//4, pad+h*3//2,
+                               fill='#b08393', outline='')
+            canvas.create_oval(pad+w*2//3, pad-h//2, pad+w*4//3, pad+h//2,
+                               fill='#738b81', outline='')
+            margin = 12
+            preview = snap((left-margin, top-margin, right+margin, bottom+margin))
+            name = 'default-frosted-preview.png' if stage == 'pinned' else 'frosted-preview.png'
+            preview.save(folder / name)
+        return measurement
     finally:
         fixture.withdraw()
         fixture.update()
-    return round(samples[1] - samples[0]), clock_contrast
 
 
 def verify(executable, folder):
@@ -85,11 +198,12 @@ def verify(executable, folder):
     fixture = tkinter.Tk()
     fixture.withdraw()
     fixture.overrideredirect(True)
+    canvas = tkinter.Canvas(fixture, highlightthickness=0, borderwidth=0)
+    canvas.pack(fill='both', expand=True)
     env = dict(os.environ, FOCUS_NATIVE_PROBE='1', FOCUS_PIN_PROBE_DIR=str(folder))
     process = subprocess.Popen([str(executable)], cwd=executable.parent, env=env)
     title = f'Focus Garden glass probe {process.pid}'
-    differences = {}
-    clock_contrast = {}
+    material = {}
     try:
         for stage in ('normal', 'pinned', 'opaque', 'transparent', 'restored',
                       'maximized', 'from-maximized', 'restored-maximized', 'normal-again'):
@@ -120,7 +234,7 @@ def verify(executable, folder):
                 check(extended & con.WS_EX_TOPMOST, 'Pinned window lost topmost style')
                 check(not style & (con.WS_CAPTION | con.WS_THICKFRAME), 'Pinned window has a frame')
                 if stage != 'from-maximized':
-                    differences[stage], clock_contrast[stage] = backdrop_difference(window, fixture)
+                    material[stage] = sample_material(window, fixture, canvas, stage, folder)
                 else:
                     check(placement[1] != con.SW_SHOWMAXIMIZED, 'Pinned window still maximized')
             else:
@@ -134,15 +248,25 @@ def verify(executable, folder):
                     check(rect == original_rect, f'{stage}: {rect} differs from {original_rect}')
             (folder / (stage + '.ack')).touch()
         check(process.wait(timeout=10) == 0, 'Probe timer or cleanup failed')
-        check(abs(differences['opaque']) < 8, f'Opaque window leaked backdrop: {differences}')
-        check(differences['pinned'] > 12, f'Default glass hid the backdrop: {differences}')
-        check(differences['transparent'] > differences['pinned'] + 35,
-              f'Glass transparency did not increase: {differences}')
-        check(clock_contrast['opaque'] > 50 and min(clock_contrast.values()) > 12,
-              f'Flutter countdown not visible on the composited desktop: {clock_contrast}')
-        result = {'dpi': dpi, 'compactPixels': [width, height], 'backdropDifferences': differences,
-                  'countdownContrast': clock_contrast, 'restoredNormalAndMaximized': True,
-                  'focusContinued': True}
+        print(json.dumps(material, indent=2), flush=True)
+        check(material['opaque']['backdropChange'] < 10, f'Opaque tint leaked background: {material}')
+        check(material['pinned']['backdropChange'] > 8, f'Default glass hid the backdrop: {material}')
+        check(material['transparent']['backdropChange'] > material['pinned']['backdropChange'] + 15,
+              f'Slider did not increase backdrop visibility: {material}')
+        for mode in ('pinned', 'transparent'):
+            m = material[mode]
+            check(m['coarseContrast'] > 8 and m['fineContrast'] < max(3, .35 * m['coarseContrast']),
+                  f'{mode}: fine pattern not softened relative to broad pattern: {m}')
+        check(all(m['clockContrast'] > 25 and m['clockInk'] >= 180 for m in material.values()),
+              f'Flutter countdown lost foreground contrast: {material}')
+        check(all(m['tintedFraction'] < .01 for m in material.values()),
+              f'Unexpected accent color over the neutral test canvas: {material}')
+        for mode in ('opaque', 'pinned'):
+            m = material[mode]
+            check(min(m['cornerResponse']) > max(155, m['backdropChange'] + 25),
+                  f'{mode}: backdrop still covered outside the rounded corners: {m}')
+        result = {'dpi': dpi, 'compactPixels': [width, height], 'material': material,
+                  'restoredNormalAndMaximized': True, 'focusContinued': True}
         (folder / 'verification.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
         print(json.dumps(result, indent=2))
     finally:

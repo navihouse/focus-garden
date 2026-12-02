@@ -1,21 +1,23 @@
-# 专注花园 1.14.3 使用说明
+# 专注花园 1.14.4 使用说明
 
 Windows 与 Android 离线番茄钟，无需登录。任务、音乐及记录保存在设备本地。
 
-首次使用可从下方“开始专注”做起。各版本的功能变化与备份兼容说明见 [项目更新历史](https://github.com/navihouse/focus-garden/blob/v1.14.3/README.md#更新历史)。
+首次使用可从下方“开始专注”做起。各版本的功能变化与备份兼容说明见 [项目更新历史](https://github.com/navihouse/focus-garden/blob/v1.14.4/README.md#更新历史)。
 
 ## 安装与升级
 
-Windows 和 Android 的正式包均为 1.14.3（构建号 21）。[前往 GitHub 下载](https://github.com/navihouse/focus-garden/releases/tag/v1.14.3)
+Windows 和 Android 的正式包均为 1.14.4（构建号 22）。[前往 GitHub 下载](https://github.com/navihouse/focus-garden/releases/tag/v1.14.4)
 
-- **Windows** 下载 `FocusGarden-1.14.3-Windows-x64.zip`，完整解压后打开 `focus_garden.exe`，保留 DLL 与 `data` 文件夹。升级前在旧版托盘右键选择“保存并退出”，再从新目录启动。首次运行会添加开始菜单入口，按 Win 键搜索 FocusGarden 或“专注花园”即可打开。
-- **Android** 在手机上打开 `FocusGarden-1.14.3-Android.apk`。已有官方版本时，按系统提示选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
+- **Windows** 下载 `FocusGarden-1.14.4-Windows-x64.zip`，完整解压后打开 `focus_garden.exe`，保留 DLL 与 `data` 文件夹。升级前在旧版托盘右键选择“保存并退出”，再从新目录启动。首次运行会添加开始菜单入口，按 Win 键搜索 FocusGarden 或“专注花园”即可打开。
+- **Android** 在手机上打开 `FocusGarden-1.14.4-Android.apk`。已有官方版本时，按系统提示选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
 
 ## Windows 置顶计时小窗
 
-1. 点击专注页右上角的图钉。桌面上会留下计时圆环、状态和当前操作按钮。拖动圆环或空白处即可移动小窗。
-2. 在小窗上右键可快速切换透明度。要精确调整，打开主窗口的“设置”，将“置顶窗口透明度”调至 0%–70% 后保存。默认 20%，数值越高，后方桌面越清晰。
+1. 点击专注页右上角的图钉，切换为圆角毛玻璃小窗。白色数字、圆环和灰白按钮悬在模糊背景上。拖动圆环或空白处，小窗会映出新位置后方桌面的颜色。
+2. 在小窗上右键可快速切换透明度。要精确调整，打开主窗口的“设置”，将“置顶窗口透明度”调至 0%–70% 后保存。默认 20%，升级后沿用原值。数值越高，玻璃透出的背景颜色越明显，计时文字和按钮保持清晰。
 3. 在小窗有焦点时按 Esc，或右键选择“取消置顶”，即可恢复主窗口原有的位置、大小和最大化状态。切换期间计时和音乐照常运行，下次置顶会记住透明度。
+
+如果 Windows 关闭了系统透明效果，或已开启高对比度，小窗会使用深灰实底。调整系统设置后重新置顶即可应用。
 
 在 Android 上，进入专注页或点击计时通知即可查看手机上的计时进度。锁屏和通知卡片的设置见下方“Android 后台与卡片”。
 
@@ -214,7 +216,7 @@ ColorOS 16 / 荣耀 400 MagicOS 10 仍需用户真机验收，旧系统继续使
 
 ## 开发
 
-Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。详见 [构建说明](https://github.com/navihouse/focus-garden/blob/v1.14.3/app/scripts/README.md)。
+Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。详见 [构建说明](https://github.com/navihouse/focus-garden/blob/v1.14.4/app/scripts/README.md)。
 
 ```powershell
 cd 'D:\Pomodoro Technique\app'

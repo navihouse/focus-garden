@@ -199,7 +199,8 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     if (c.focusPinned) {
-      return PinnedFocusView(c, dial: timerDial(), controls: timerControls());
+      return PinnedFocusView(c,
+          dial: Builder(builder: timerDial), controls: timerControls());
     }
     final wide = MediaQuery.sizeOf(context).width >= 850;
     final body = switch (page) {
@@ -300,7 +301,7 @@ class _HomeState extends State<Home> {
             const SizedBox(height: 18),
             child
           ])));
-  Widget timerDial() => SizedBox(
+  Widget timerDial(BuildContext context) => SizedBox(
       width: 260,
       height: 260,
       child: Stack(alignment: Alignment.center, children: [
@@ -311,17 +312,26 @@ class _HomeState extends State<Home> {
                     (1 - c.remainingMs / math.max(1, c.durationMs)).clamp(0, 1),
                 backgroundColor:
                     Theme.of(context).colorScheme.surfaceContainerHighest,
-                color: c.isRest
+                color: c.isRest && !c.focusPinned
                     ? Colors.teal
                     : Theme.of(context).colorScheme.primary)),
         Column(mainAxisSize: MainAxisSize.min, children: [
           Text(c.isRest ? '休息' : '专注',
               style: Theme.of(context).textTheme.labelLarge),
           Text(clockText(c.remainingMs),
-              style: const TextStyle(
-                  fontSize: 58,
-                  fontWeight: FontWeight.w300,
-                  fontFeatures: [FontFeature.tabularFigures()])),
+              style: TextStyle(
+                  fontSize: c.focusPinned ? 64 : 58,
+                  fontWeight: c.focusPinned ? FontWeight.w500 : FontWeight.w300,
+                  color: c.focusPinned ? Colors.white : null,
+                  shadows: c.focusPinned
+                      ? const [
+                          Shadow(
+                              color: Colors.black38,
+                              blurRadius: 3,
+                              offset: Offset(0, 1))
+                        ]
+                      : null,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
           Text(c.phase == Phase.paused
               ? '已暂停'
               : c.phase == Phase.focus || c.isRest
@@ -409,7 +419,7 @@ class _HomeState extends State<Home> {
                                 ? null
                                 : (v) => setState(() => c.selectedTask = v))),
                 const SizedBox(height: 30),
-                timerDial(),
+                timerDial(context),
                 const SizedBox(height: 28),
                 timerControls(),
                 const SizedBox(height: 18),

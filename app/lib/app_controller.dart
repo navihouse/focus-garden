@@ -47,6 +47,7 @@ class AppController extends ChangeNotifier {
   String device = '', message = '', recoveryMessage = '';
   String? selectedTask;
   bool focusPinned = false;
+  bool pinnedGlassAvailable = true;
   final engine = TimerEngine();
   final clock = Stopwatch()..start();
   Player? player;
@@ -366,8 +367,9 @@ class AppController extends ChangeNotifier {
 
   Future<void> setFocusPinned(bool pinned) async {
     if (!Platform.isWindows || focusPinned == pinned) return;
-    await native.invokeMethod<void>('setPinnedWindow',
+    final glass = await native.invokeMethod<bool>('setPinnedWindow',
         {'pinned': pinned, 'opacity': 1 - settings.pinnedTransparency});
+    pinnedGlassAvailable = !pinned || (glass ?? true);
     focusPinned = pinned;
     notifyListeners();
   }
@@ -388,19 +390,23 @@ class AppController extends ChangeNotifier {
     final updateWindow =
         focusPinned && settings.pinnedTransparency != value.pinnedTransparency;
     if (updateWindow) {
-      await native.invokeMethod<void>(
-          'setPinnedWindowOpacity', {'opacity': 1 - value.pinnedTransparency});
+      await _applyGlassTransparency(value.pinnedTransparency);
     }
     try {
       await store.put('settings', value.toJson());
     } catch (_) {
       if (updateWindow) {
-        await native.invokeMethod<void>('setPinnedWindowOpacity',
-            {'opacity': 1 - settings.pinnedTransparency});
+        await _applyGlassTransparency(settings.pinnedTransparency);
       }
       rethrow;
     }
     settings = value;
+  }
+
+  Future<void> _applyGlassTransparency(double transparency) async {
+    pinnedGlassAvailable = await native.invokeMethod<bool>(
+            'setPinnedWindowOpacity', {'opacity': 1 - transparency}) ??
+        true;
   }
 
   Future<void> saveTask(TaskItem task) async {

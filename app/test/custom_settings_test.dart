@@ -173,12 +173,13 @@ void main() {
     addTearDown(c.dispose);
     final calls = <MethodCall>[];
     var fail = false;
+    var hasGlass = false;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(AppController.native, (call) async {
       calls.add(call);
       if (fail) throw PlatformException(code: 'window');
-      return null;
+      return hasGlass;
     });
     addTearDown(
         () => messenger.setMockMethodCallHandler(AppController.native, null));
@@ -191,13 +192,17 @@ void main() {
     fail = false;
     await c.setFocusPinned(true);
     expect(calls.last.arguments, {'pinned': true, 'opacity': .55});
+    expect(c.focusPinned, isTrue);
+    expect(c.pinnedGlassAvailable, isFalse);
     fail = true;
     await expectLater(
         c.setPinnedTransparency(.3), throwsA(isA<PlatformException>()));
     expect(c.settings.pinnedTransparency, .45);
     expect(asJson(await c.store.get('settings'))['pinnedTransparency'], .45);
     fail = false;
+    hasGlass = true;
     await c.setPinnedTransparency(.65);
+    expect(c.pinnedGlassAvailable, isTrue);
     expect(calls.last.method, 'setPinnedWindowOpacity');
     expect(calls.last.arguments['opacity'], closeTo(.35, 1e-9));
     await c.setFocusPinned(false);

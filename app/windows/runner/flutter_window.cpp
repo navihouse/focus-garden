@@ -105,7 +105,7 @@ bool FlutterWindow::OnCreate() {
       } else {
         success = pinned_window_.SetOpacity(GetHandle(), *opacity);
       }
-      if (success) result->Success();
+      if (success) result->Success(flutter::EncodableValue(pinned_window_.HasGlass()));
       else result->Error("PINNED_WINDOW", "Windows could not update the focus window");
     } else if (call.method_name() == "startPinnedWindowDrag") {
       if (pinned_window_.StartDrag(GetHandle())) result->Success();
