@@ -7,8 +7,16 @@ typedef Json = Map<String, dynamic>;
 DateTime utc(String value) => DateTime.parse(value).toUtc();
 Json asJson(Object? value) => Map<String, dynamic>.from(value as Map);
 
-/// Current manual order for unfinished tasks, shared by display and imports.
+/// Manual order breaks ties within the same importance and deadline.
 int comparePendingTaskOrder(TaskItem a, TaskItem b) {
+  if (a.important != b.important) return a.important ? -1 : 1;
+  final first = a.effectiveDeadline, second = b.effectiveDeadline;
+  if (first != second) {
+    if (first == null) return 1;
+    if (second == null) return -1;
+    final time = first.compareTo(second);
+    if (time != 0) return time;
+  }
   final order = a.sortOrder != null || b.sortOrder != null
       ? a.sortOrder == null
           ? 1
@@ -82,6 +90,7 @@ class TaskItem {
   final String id, name, category, status;
   final String groupId;
   final int estimate;
+  final bool important;
   final DateTime? due;
   final DateTime? dueAt;
   final DateTime modified;
@@ -97,6 +106,7 @@ class TaskItem {
       this.status = 'todo',
       this.groupId = '',
       this.estimate = 1,
+      this.important = false,
       this.due,
       this.dueAt,
       this.notes = '',
@@ -106,6 +116,13 @@ class TaskItem {
       this.completedAt,
       required this.modified});
   DateTime get completionTime => completedAt ?? modified;
+  DateTime? get effectiveDeadline {
+    if (dueAt != null || due == null) return dueAt;
+    // Midnight of the following Beijing day, minus one microsecond.
+    return DateTime.utc(due!.year, due!.month, due!.day + 1)
+        .subtract(const Duration(hours: 8, microseconds: 1));
+  }
+
   Json toJson() => {
         'id': id,
         'name': name,
@@ -113,6 +130,7 @@ class TaskItem {
         'status': status,
         'groupId': groupId,
         'estimate': estimate,
+        'important': important,
         'notes': notes,
         'noteLinks': noteLinks.map((link) => link.toJson()).toList(),
         'sortOrder': sortOrder,
@@ -125,7 +143,8 @@ class TaskItem {
         'completedAt': completedAt?.toIso8601String()
       };
   factory TaskItem.fromJson(Json j) {
-    if ((j['notes'] != null && j['notes'] is! String) ||
+    if ((j.containsKey('important') && j['important'] is! bool) ||
+        (j['notes'] != null && j['notes'] is! String) ||
         (j['subtasks'] != null && j['subtasks'] is! List) ||
         (j['noteLinks'] != null && j['noteLinks'] is! List) ||
         (j['sortOrder'] != null && j['sortOrder'] is! int) ||
@@ -140,6 +159,7 @@ class TaskItem {
         status: j['status'] as String,
         groupId: j['groupId'] as String? ?? '',
         estimate: j['estimate'] as int,
+        important: j['important'] as bool? ?? false,
         notes: j['notes'] as String? ?? '',
         noteLinks: ((j['noteLinks'] as List?) ?? [])
             .map((l) => NoteFileLink.fromJson(asJson(l)))

@@ -161,11 +161,10 @@ void main() {
       await tester.ensureVisible(find.text('Finished 0'));
       await tester.pumpAndSettle();
       final order = tester
-          .widgetList<ListTile>(find.byType(ListTile))
-          .map((w) => (w.title as Text).data)
+          .widgetList<Text>(find.textContaining('Finished '))
+          .map((w) => w.data)
           .toList();
-      expect(order.where((v) => v?.startsWith('Finished') == true),
-          ['Finished 2', 'Finished 1', 'Finished 0']);
+      expect(order, ['Finished 2', 'Finished 1', 'Finished 0']);
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pumpAndSettle();

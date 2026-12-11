@@ -124,10 +124,13 @@ class ScrapePayload {
   final List<StudyAssignment> assignments;
   final List<String> incompletePlatforms;
   final int ignoredExpired;
+  final List<Json> ignoredDetails;
   final String recovery;
   const ScrapePayload(
       this.generatedAt, this.assignments, this.incompletePlatforms,
-      {this.ignoredExpired = 0, this.recovery = ''});
+      {this.ignoredExpired = 0,
+      this.recovery = '',
+      this.ignoredDetails = const []});
   factory ScrapePayload.parse(String text) {
     if (text.length > 10 * 1024 * 1024) {
       throw const FormatException('采集结果超过 10 MB');
@@ -216,8 +219,35 @@ class ScrapePayload {
     if (ignored is! int || ignored < 0 || ignored > 1000000) {
       throw const FormatException('忽略任务数量无效');
     }
+    final rawDetails = data['ignored_expired_items'] ?? [];
+    if (rawDetails is! List ||
+        rawDetails.length > 5000 ||
+        rawDetails.length > ignored) {
+      throw const FormatException('忽略任务明细无效');
+    }
+    final details = <Json>[];
+    for (final value in rawDetails) {
+      final row = asJson(value), title = row['title'], course = row['course'];
+      if (title is! String ||
+          title.isEmpty ||
+          title.length > 200 ||
+          course is! String ||
+          course.length > 100 ||
+          !scraperPlatforms.containsKey(row['platform'])) {
+        throw const FormatException('忽略任务明细字段无效');
+      }
+      details.add({
+        'title': title,
+        'course': course,
+        'platform': row['platform'],
+        'dueAt': row['due_at'] == null
+            ? null
+            : scraperTime(row['due_at'] as String).toIso8601String(),
+        'outcome': '忽略过期'
+      });
+    }
     return ScrapePayload(generated, assignments, incomplete,
-        ignoredExpired: ignored, recovery: recovery);
+        ignoredExpired: ignored, recovery: recovery, ignoredDetails: details);
   }
 }
 

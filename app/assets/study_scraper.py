@@ -1297,7 +1297,7 @@ def sort_items(items: list[Item]) -> list[Item]:
 
 def filter_items(items: list[Item], include_all: bool, horizon_days: int | None,
                  now: datetime, expired_after_days: int | None = None,
-                 stats: dict[str, int] | None = None) -> list[Item]:
+                 stats: dict[str, Any] | None = None) -> list[Item]:
     kept: list[Item] = []
     # 默认只忽略「逾期超过 7 天」的，一周内的逾期仍然列出来提醒
     days = DEFAULT_OVERDUE_GRACE if expired_after_days is None else expired_after_days
@@ -1317,6 +1317,11 @@ def filter_items(items: list[Item], include_all: bool, horizon_days: int | None,
             (days > 0 and item.due is not None and item.due < now - timedelta(days=days)))
         if too_old:
             ignored += 1
+            if stats is not None:
+                details = stats.setdefault("ignored_expired_items", [])
+                if len(details) < 5000:
+                    details.append({"title": item.title[:200], "course": item.course[:100],
+                                    "platform": item.platform, "due_at": fmt_cst(item.due)})
             continue
         if horizon_days is not None and item.due is not None:
             if item.due > now + timedelta(days=horizon_days):
@@ -1339,6 +1344,7 @@ def write_json(path: Path, items: list[Item], reports: list[SourceReport], args,
         "filters": {"include_all": args.include_all, "horizon_days": args.horizon_days,
                     "ignore_expired_days": args.expired_after_days},
         "ignored_expired": getattr(args, "ignored_expired", 0),
+        "ignored_expired_items": getattr(args, "ignored_expired_items", []),
         "count": len(items),
         "sources": [
             {"platform": r.platform, "label": PLATFORM_LABEL.get(r.platform, r.platform),
@@ -1617,6 +1623,7 @@ def run_demo(args) -> int:
     kept = filter_items(items, args.include_all, args.horizon_days, now,
                         args.expired_after_days, stats)
     args.ignored_expired = stats.get("ignored_expired", 0)
+    args.ignored_expired_items = stats.get("ignored_expired_items", [])
     out_dir = Path(args.out_dir)
     json_path = out_dir / f"demo_{args.json_name}"
     md_path = out_dir / f"demo_{args.md_name}"
@@ -1711,6 +1718,7 @@ def main(argv: list[str] | None = None) -> int:
     kept = filter_items(all_items, args.include_all, args.horizon_days, now,
                         args.expired_after_days, stats)
     args.ignored_expired = stats.get("ignored_expired", 0)
+    args.ignored_expired_items = stats.get("ignored_expired_items", [])
 
     if args.probe:
         log("")

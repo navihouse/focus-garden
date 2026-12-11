@@ -78,14 +78,6 @@ class AutomationController extends ChangeNotifier {
       final opened = await store.get('automation.morningLastOpened');
       _lastMorningOpened = opened is String ? opened : null;
       scrapeStatus = asJson(await store.get('automation.scrapeStatus') ?? {});
-      final imported = asJson(await store.get('automation.imports') ?? {});
-      if (imported.isNotEmpty) {
-        await serialize(() async {
-          final changed = await store
-              .transaction(() => _sortImportedTasks(imported.keys.toSet()));
-          if (changed) await refreshTasks();
-        });
-      }
     } catch (_) {
       error = '自动化数据读取失败，请检查本机数据或重新保存设置。';
     }
@@ -227,11 +219,17 @@ class AutomationController extends ChangeNotifier {
   }
 
   Future<AssignmentImportResult> importPayload(ScrapePayload payload,
-      {String? groupId, int? expiredAfterDays}) async {
+      {String? groupId, int? expiredAfterDays, String? scheduledDay}) async {
     if (_closed) throw StateError('自动化已关闭');
     final days = expiredAfterDays ?? settings.expiredAfterDays;
     final currentTime = now().toUtc();
     var added = 0, updated = 0, preserved = 0, ignored = payload.ignoredExpired;
+    final rows = <Json>[];
+    late AssignmentImportResult result;
+    late Json latest;
+    final warning = payload.incompletePlatforms.isEmpty
+        ? ''
+        : '${payload.incompletePlatforms.join('、')}采集不完整，请检查登录状态和网络。${payload.recovery}';
     await serialize(() async {
       await store.transaction(() async {
         final current = {for (final task in await store.tasks()) task.id: task};
@@ -244,10 +242,20 @@ class AutomationController extends ChangeNotifier {
                 0, (value, task) => math.min(value, task.sortOrder ?? 0)) -
             payload.assignments.length;
         for (final entry in payload.assignments) {
+          final row = {
+            'id': entry.taskId,
+            'title': entry.title,
+            'course': entry.course,
+            'platform': entry.platform,
+            'dueAt': entry.dueAt?.toUtc().toIso8601String(),
+            'outcome': '保留'
+          };
+          rows.add(row);
           if (shouldIgnoreExpired(entry.dueAt, currentTime, days,
               markedExpired: ['已过期', '已截止', '已结束', '已关闭', '不可作答']
                   .any(entry.remoteStatus.contains))) {
             ignored++;
+            row['outcome'] = '忽略过期';
             continue;
           }
           final id = entry.taskId, old = current[id];
@@ -258,6 +266,7 @@ class AutomationController extends ChangeNotifier {
             await store.task(task);
             current[id] = task;
             added++;
+            row['outcome'] = '新增';
           } else if (old == null || old.status == 'done' || previous == null) {
             preserved++;
           } else {
@@ -279,72 +288,33 @@ class AutomationController extends ChangeNotifier {
                 'modified': now().toUtc().toIso8601String()
               }));
               updated++;
+              row['outcome'] = '更新';
             } else {
               preserved++;
             }
           }
           ledger[id] = entry.sourceFields;
         }
-        await _sortImportedTasks(ledger.keys.toSet());
         await store.put('automation.imports', ledger);
+        result = AssignmentImportResult(added, updated, preserved, ignored);
+        latest = {
+          ...scrapeStatus,
+          'lastRunAt': currentTime.toIso8601String(),
+          'summary': result.label,
+          'error': warning,
+          'rows': [...rows, ...payload.ignoredDetails],
+          'unlistedExpired':
+              payload.ignoredExpired - payload.ignoredDetails.length,
+          if (scheduledDay != null) 'scheduledDay': scheduledDay,
+        };
+        await store.put('automation.scrapeStatus', latest);
       });
+      scrapeStatus = latest;
+      error = warning;
       await refreshTasks();
     });
     _notify();
-    return AssignmentImportResult(added, updated, preserved, ignored);
-  }
-
-  /// Sort imported peers in their existing slots, preserving manual task
-  /// positions and group order. Completed tasks retain their completion order.
-  Future<bool> _sortImportedTasks(Set<String> importedIds) async {
-    final sections = <String, List<TaskItem>>{};
-    for (final task in await store.tasks()) {
-      if (task.status != 'done') {
-        sections.putIfAbsent(task.groupId, () => []).add(task);
-      }
-    }
-    DateTime? deadline(TaskItem task) {
-      if (task.dueAt != null) return task.dueAt;
-      final date = task.due;
-      // A date-only task remains urgent through the end of its Beijing day.
-      return date == null
-          ? null
-          : civilUtc(DateTime.utc(
-              date.year, date.month, date.day, 23, 59, 59, 999, 999));
-    }
-
-    var changed = false;
-    for (final peers in sections.values) {
-      peers.sort(comparePendingTaskOrder);
-      final collected = peers.where((t) => importedIds.contains(t.id)).toList();
-      collected.sort((a, b) {
-        final first = deadline(a), second = deadline(b);
-        final time = first == null
-            ? second == null
-                ? 0
-                : 1
-            : second == null
-                ? -1
-                : first.compareTo(second);
-        return time != 0 ? time : comparePendingTaskOrder(a, b);
-      });
-      var cursor = 0;
-      final next = [
-        for (final task in peers)
-          importedIds.contains(task.id) ? collected[cursor++] : task,
-      ];
-      if (List.generate(peers.length, (i) => peers[i].id == next[i].id)
-          .every((same) => same)) {
-        continue;
-      }
-      changed = true;
-      for (var i = 0; i < next.length; i++) {
-        if (next[i].sortOrder == i) continue;
-        await store
-            .task(TaskItem.fromJson({...next[i].toJson(), 'sortOrder': i}));
-      }
-    }
-    return changed;
+    return result;
   }
 
   Future<void> runScraper({bool scheduled = false}) {
@@ -366,22 +336,22 @@ class AutomationController extends ChangeNotifier {
     final today = dayKey(beijing(started));
     final output =
         Directory(p.join(directory.path, 'automation-runs', const Uuid().v4()));
-    String detail;
+    final scheduledDay =
+        scheduled || hasReachedTime(started, config.scraperMinute)
+            ? today
+            : null;
+    var imported = false;
     var failure = '';
     try {
       final payload = await runner.run(config, output);
       if (_closed) return;
-      final result = await importPayload(payload,
+      await importPayload(payload,
           groupId: config.importGroupId,
-          expiredAfterDays: config.expiredAfterDays);
-      detail = result.label;
-      if (payload.incompletePlatforms.isNotEmpty) {
-        failure = '${payload.incompletePlatforms.join('、')}采集不完整，请检查登录状态和网络。';
-        if (payload.recovery.isNotEmpty) failure += payload.recovery;
-      }
+          expiredAfterDays: config.expiredAfterDays,
+          scheduledDay: scheduledDay);
+      imported = true;
     } catch (e) {
       if (_closed) return;
-      detail = '本次采集未导入任务';
       failure = e is FormatException ? e.message : '采集或保存失败，请检查本机环境后重试。';
     } finally {
       // Each run owns this fresh directory. Only the two known output files
@@ -398,13 +368,19 @@ class AutomationController extends ChangeNotifier {
       if (_closed) scraping = false;
     }
     if (_closed) return;
+    if (imported) {
+      scraping = false;
+      _notify();
+      return;
+    }
     final next = {
       ...scrapeStatus,
       'lastRunAt': now().toUtc().toIso8601String(),
-      'summary': detail,
+      'summary': '本次采集未导入任务',
+      'rows': <Json>[],
+      'unlistedExpired': 0,
       'error': failure,
-      if (scheduled || hasReachedTime(started, config.scraperMinute))
-        'scheduledDay': today,
+      if (scheduledDay != null) 'scheduledDay': scheduledDay,
     };
     try {
       await serialize(() async {

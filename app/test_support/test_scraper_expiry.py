@@ -27,6 +27,7 @@ class ExpiryTests(unittest.TestCase):
         rows=[self.item(6, '已过期', {'open': False}), self.item(7), self.item(7.001)]
         stats={}; kept=M.filter_items(rows, False, None, self.now, 7, stats)
         self.assertEqual(len(kept), 2); self.assertEqual(stats['ignored_expired'], 1)
+        self.assertEqual([row['title'] for row in stats['ignored_expired_items']], ['7.001'])
         self.assertEqual(len(self.keep(rows, 7)), 2, '过滤不得破坏原始 open 标记')
     def test_thirty_days_crosses_leap_month_and_year(self):
         self.assertEqual(len(self.keep([self.item(30), self.item(30.01)], 30)), 1)

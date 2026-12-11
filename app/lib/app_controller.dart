@@ -491,6 +491,16 @@ class AppController extends ChangeNotifier {
     await refresh();
   }
 
+  Future<void> toggleTaskImportant(String id) async {
+    final task = tasks.where((t) => t.id == id).firstOrNull;
+    if (task == null) return;
+    await saveTask(TaskItem.fromJson({
+      ...task.toJson(),
+      'important': !task.important,
+      'modified': DateTime.now().toUtc().toIso8601String()
+    }));
+  }
+
   Future<void> toggleTaskCompleted(String id) async {
     final task = tasks.where((t) => t.id == id).firstOrNull;
     if (task == null) return;

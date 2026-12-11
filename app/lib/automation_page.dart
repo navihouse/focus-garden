@@ -488,6 +488,97 @@ class _AutomationPageState extends State<AutomationPage> {
     }
   }
 
+  Future<void> showRecentScrape(AutomationController service) async {
+    final record = service.scrapeStatus;
+    final rows = (record['rows'] as List?)?.map(asJson).toList();
+    final missing = record['unlistedExpired'] as int? ?? 0;
+    final sections = <String, List<Json>>{
+      for (final label in ['新增', '更新', '保留', '忽略过期']) label: [],
+    };
+    for (final row in rows ?? <Json>[]) {
+      sections[row['outcome']]?.add(row);
+    }
+    int count(String label) =>
+        sections[label]!.length + (label == '忽略过期' ? missing : 0);
+    final labels = sections.keys.where((label) => count(label) > 0).toList();
+    var selected = labels.firstOrNull;
+    await showDialog<void>(
+        context: context,
+        builder: (dialog) => StatefulBuilder(
+              builder: (ctx, update) {
+                final items = sections[selected] ?? [];
+                final liveIds = service.tasks().map((task) => task.id).toSet();
+                return AlertDialog(
+                  title: const Text('采集任务明细'),
+                  content: SizedBox(
+                      width: 540,
+                      height: MediaQuery.sizeOf(ctx).height * .52,
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                                '${_stamp(utc(record['lastRunAt'] as String))}\n${record['summary'] ?? ''}'),
+                            if ((record['error'] as String? ?? '').isNotEmpty)
+                              Text(record['error'] as String),
+                            if (labels.isNotEmpty)
+                              Wrap(spacing: 8, children: [
+                                for (final label in labels)
+                                  ChoiceChip(
+                                      label: Text('$label ${count(label)}'),
+                                      selected: label == selected,
+                                      onSelected: (_) =>
+                                          update(() => selected = label)),
+                              ]),
+                            if (rows == null)
+                              const Text('这条旧记录只保存了数量。下次采集后可以查看任务明细。')
+                            else if (labels.isEmpty)
+                              const Text('本次没有可列出的任务。'),
+                            if (selected == '忽略过期' && missing > 0)
+                              Text('采集脚本另有 $missing 项过期任务仅提供了数量。'),
+                            Expanded(
+                                child: ListView.builder(
+                                    itemCount: items.length,
+                                    itemBuilder: (_, index) {
+                                      final row = items[index],
+                                          id = row['id'] as String?;
+                                      final exists = liveIds.contains(id);
+                                      return ListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: Text(row['title'] as String),
+                                          subtitle: Text([
+                                            scraperPlatforms[row['platform']]!,
+                                            if ((row['course'] as String)
+                                                .isNotEmpty)
+                                              row['course'] as String,
+                                            row['dueAt'] == null
+                                                ? '未设截止日期'
+                                                : '截止 ${_stamp(utc(row['dueAt'] as String))}',
+                                            if (!exists && selected != '忽略过期')
+                                              '本机任务已删除',
+                                          ].join(' · ')),
+                                          trailing: exists
+                                              ? const Icon(Icons.chevron_right)
+                                              : null,
+                                          onTap: !exists
+                                              ? null
+                                              : () async {
+                                                  await widget.onOpenTask(id!);
+                                                  if (ctx.mounted) {
+                                                    update(() {});
+                                                  }
+                                                });
+                                    })),
+                          ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('关闭'))
+                  ],
+                );
+              },
+            ));
+  }
+
   List<Widget> scraperCards(AutomationController service) => [
         panel([
           Text('学习平台任务采集', style: Theme.of(context).textTheme.titleLarge),
@@ -572,18 +663,27 @@ class _AutomationPageState extends State<AutomationPage> {
                 SizedBox(height: 8),
                 Text('正在采集，番茄钟可继续使用。')
               ])),
-        panel([
-          Text('最近一次采集', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Text(service.scrapeStatus['lastRunAt'] == null
-              ? '暂无采集记录'
-              : _stamp(utc(service.scrapeStatus['lastRunAt'] as String))),
-          if (service.scrapeStatus['summary'] != null)
-            Text(service.scrapeStatus['summary'] as String),
-          if ((service.scrapeStatus['error'] as String? ?? '').isNotEmpty)
-            Text(service.scrapeStatus['error'] as String,
-                style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        ]),
+        Card(
+            child: ListTile(
+          key: const ValueKey('recent-scrape'),
+          title: const Text('最近一次采集'),
+          subtitle: Text([
+            if (service.scrapeStatus['lastRunAt'] == null)
+              '暂无采集记录'
+            else
+              _stamp(utc(service.scrapeStatus['lastRunAt'] as String)),
+            if (service.scrapeStatus['summary'] != null)
+              service.scrapeStatus['summary'] as String,
+            if ((service.scrapeStatus['error'] as String? ?? '').isNotEmpty)
+              service.scrapeStatus['error'] as String,
+          ].join('\n')),
+          trailing: service.scrapeStatus['lastRunAt'] == null
+              ? null
+              : const Icon(Icons.chevron_right),
+          onTap: service.scrapeStatus['lastRunAt'] == null
+              ? null
+              : () => showRecentScrape(service),
+        )),
       ];
 
   @override

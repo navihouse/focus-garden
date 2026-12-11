@@ -28,17 +28,21 @@ String exportBackup(List<TaskItem> tasks, List<FocusSession> sessions,
   final hasGroups =
       groups.isNotEmpty || exported.any((task) => task.groupId.isNotEmpty);
   final hasDeadline = exported.any((task) => task.dueAt != null);
+  final hasStars = exported.any((task) => task.important);
   return const JsonEncoder.withIndent('  ').convert({
     'format': 'focus-garden',
-    'version': hasDeadline
-        ? 7
-        : hasGroups
-            ? 6
-            : exported.any((task) => task.noteLinks.any((link) => link.isWeb))
-                ? 5
-                : 4,
+    'version': hasStars
+        ? 8
+        : hasDeadline
+            ? 7
+            : hasGroups
+                ? 6
+                : exported
+                        .any((task) => task.noteLinks.any((link) => link.isWeb))
+                    ? 5
+                    : 4,
     'exportedAt': DateTime.now().toUtc().toIso8601String(),
-    if (hasGroups || hasDeadline)
+    if (hasGroups || hasDeadline || hasStars)
       'groups': groups.map((group) => group.toJson()).toList(),
     'tasks': exported.map((t) => t.toJson()).toList(),
     'sessions': sessions.map((s) => s.toJson()).toList()
@@ -55,12 +59,15 @@ BackupPreview previewBackup(String text, List<TaskItem> existingTasks,
   if (j['format'] != 'focus-garden' ||
       version is! int ||
       version < 1 ||
-      version > 7) {
+      version > 8) {
     throw const FormatException('不支持的备份格式或版本');
   }
   utc(j['exportedAt'] as String);
   final tasks =
       (j['tasks'] as List).map((x) => TaskItem.fromJson(asJson(x))).toList();
+  if (version < 8 && tasks.any((task) => task.important)) {
+    throw const FormatException('星标任务需要第 8 版备份格式');
+  }
   if (version < 7 && tasks.any((task) => task.dueAt != null)) {
     throw const FormatException('精确截止时间需要第 7 版备份格式');
   }

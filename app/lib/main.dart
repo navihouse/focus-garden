@@ -975,13 +975,23 @@ class _HomeState extends State<Home> {
                     icon: Icon(t.status == 'done'
                         ? Icons.check_circle_outline
                         : Icons.radio_button_unchecked)),
-                title: group == null
-                    ? nameText
-                    : Row(children: [
-                        groupDot(group, size: 8),
-                        const SizedBox(width: 8),
-                        Expanded(child: nameText),
-                      ]),
+                title: Row(children: [
+                  if (group != null) ...[
+                    groupDot(group, size: 8),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(child: nameText),
+                  IconButton(
+                      key: ValueKey('task-star-${t.id}'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: t.important ? '取消重要标记' : '标为重要任务',
+                      isSelected: t.important,
+                      selectedIcon: Icon(Icons.star,
+                          color: Theme.of(context).colorScheme.primary),
+                      icon: const Icon(Icons.star_border),
+                      onPressed: () =>
+                          c.perform(() => c.toggleTaskImportant(t.id))),
+                ]),
                 subtitle: Text(
                     '${t.category.isEmpty ? '未分类' : t.category} · ${taskStatuses[t.status]}\n'
                     '完成 ${records.where((s) => s.completed).length} / ${t.estimate} 个番茄 · ${minutes(records.fold(0, (n, s) => n + s.milliseconds))} 分钟${t.due == null ? '' : '\n截止 ${taskDeadlineText(t)}'}${t.subtasks.isEmpty ? '' : '\n子任务 ${t.subtasks.where((s) => s.completed).length}/${t.subtasks.length} 完成'}${t.notes.isEmpty ? '' : '\n备注：${t.notes.replaceAll('\n', ' ')}'}',

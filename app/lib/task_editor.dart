@@ -45,6 +45,7 @@ class _TaskEditorState extends State<TaskEditor> {
   // Keep removed controllers alive until the dialog finishes its exit frame.
   final retired = <_SubtaskDraft>[];
   late String status = widget.task?.status ?? 'todo';
+  late bool important = widget.task?.important ?? false;
   late DateTime? due = widget.task?.due;
   late TimeOfDay? dueTime = widget.task?.dueAt == null
       ? null
@@ -124,6 +125,7 @@ class _TaskEditorState extends State<TaskEditor> {
       category: category.text.trim(),
       estimate: int.parse(estimate.text),
       status: status,
+      important: important,
       groupId: groupId,
       due: due,
       dueAt: draftDueAt,
@@ -163,7 +165,18 @@ class _TaskEditorState extends State<TaskEditor> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.task == null ? '新建任务' : '任务详情'),
+              Row(children: [
+                Expanded(child: Text(widget.task == null ? '新建任务' : '任务详情')),
+                IconButton(
+                  key: const ValueKey('edit-task-star'),
+                  tooltip: important ? '取消重要标记' : '标为重要任务',
+                  isSelected: important,
+                  selectedIcon: Icon(Icons.star,
+                      color: Theme.of(context).colorScheme.primary),
+                  icon: const Icon(Icons.star_border),
+                  onPressed: () => setState(() => important = !important),
+                ),
+              ]),
               const SizedBox(height: 16),
               // Keep the editable task identity outside the scrolling detail body.
               // Space above the outline also protects its floating label from clipping.

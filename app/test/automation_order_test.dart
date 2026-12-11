@@ -103,7 +103,8 @@ void main() {
     expect(c.tasks.singleWhere((t) => t.name == 'middle').notes, 'local note');
   });
 
-  test('sorting keeps group order, manual slots and completed task data',
+  test(
+      'sorting includes manual tasks and keeps group order and completed task data',
       () async {
     await c.store.saveGroups(const [
       TaskGroup(id: 'one', name: 'one'),
@@ -134,10 +135,16 @@ void main() {
           item('second-dated', '2026-11-19T09:00:00+08:00')
         ]),
         groupId: 'two');
-    expect(active(group: 'one'), ['soon', 'manual', 'unknown']);
+    expect(active(group: 'one'), ['soon', 'unknown', 'manual']);
+    await c.toggleTaskImportant('manual');
+    expect(active(group: 'one'), ['manual', 'soon', 'unknown']);
+    final backedUp =
+        previewBackup(exportBackup(c.tasks, [], c.groups), [], []).tasks;
+    expect(backedUp.singleWhere((t) => t.id == 'manual').important, true);
+    await c.toggleTaskImportant('manual');
+    expect(active(group: 'one'), ['soon', 'unknown', 'manual']);
     expect(active(group: 'two'), ['second-dated', 'second-unknown']);
     expect(c.groups.map((g) => g.id), ['one', 'two']);
-    expect(c.tasks.singleWhere((t) => t.id == 'manual').modified, now);
     expect(c.tasks.singleWhere((t) => t.name == 'late').toJson(), completed);
   });
 
@@ -152,7 +159,7 @@ void main() {
     await edit('unknown', {'sortOrder': 0});
     await edit('late', {'sortOrder': 1});
     await edit('soon', {'sortOrder': 2});
-    expect(active(), ['unknown', 'late', 'soon']);
+    expect(active(), ['soon', 'late', 'unknown']);
     await service.shutdown();
     service.dispose();
     service = makeService();
@@ -178,7 +185,39 @@ void main() {
   });
 
   test(
-      'failure while saving sorted positions rolls back tasks and source ledger',
+      'both priority levels sort by deadline, and collecting again keeps stars',
+      () async {
+    final data = payload([
+      item('ordinary', '2026-11-16T08:00:00+08:00'),
+      item('star late', '2026-11-18T08:00:00+08:00'),
+      item('star early', '2026-11-17T08:00:00+08:00'),
+      item('star undated', null),
+      item('ordinary undated', null),
+    ]);
+    await service.importPayload(data);
+    for (final task
+        in c.tasks.where((t) => t.name.startsWith('star')).toList()) {
+      await c.toggleTaskImportant(task.id);
+    }
+    await service.importPayload(data);
+    expect(active(), [
+      'star early',
+      'star late',
+      'star undated',
+      'ordinary',
+      'ordinary undated'
+    ]);
+    final rows = service.scrapeStatus['rows'] as List;
+    expect(rows.length, 5);
+    expect(rows.every((r) => r['outcome'] == '保留'), isTrue);
+    expect(
+        previewBackup(exportBackup(c.tasks, []), [], [])
+            .tasks
+            .where((t) => t.important),
+        hasLength(3));
+  });
+
+  test('failure saving collection details rolls back tasks and source ledger',
       () async {
     await service.importPayload(payload([
       item('dated', '2026-11-20T09:00:00+08:00'),
@@ -186,16 +225,17 @@ void main() {
     ]));
     final before = c.tasks.map((t) => t.toJson()).toList();
     final ledger = await c.store.get('automation.imports');
-    final blocked = c.tasks.first.id;
-    await c.store.customStatement(
-        "CREATE TRIGGER reject_order BEFORE INSERT ON tasks "
-        "WHEN NEW.id = '$blocked' AND json_extract(NEW.data, '\$.sortOrder') = 0 "
-        "BEGIN SELECT RAISE(FAIL, 'simulated order failure'); END");
+    final previousStatus = await c.store.get('automation.scrapeStatus');
+    await c.store
+        .customStatement("CREATE TRIGGER reject_details BEFORE INSERT ON state "
+            "WHEN NEW.id = 'automation.scrapeStatus' "
+            "BEGIN SELECT RAISE(FAIL, 'simulated status failure'); END");
     await expectLater(
         service.importPayload(payload([item('new-unknown', null)])),
         throwsA(anything));
     await c.refresh();
     expect(c.tasks.map((t) => t.toJson()).toList(), before);
     expect(await c.store.get('automation.imports'), ledger);
+    expect(await c.store.get('automation.scrapeStatus'), previousStatus);
   });
 }

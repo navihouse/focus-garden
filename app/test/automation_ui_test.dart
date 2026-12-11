@@ -9,7 +9,8 @@ import 'package:focus_garden/data/store.dart';
 import 'package:focus_garden/domain/models.dart';
 import 'package:focus_garden/main.dart';
 import 'package:focus_garden/task_editor.dart';
-import 'automation_test.dart' show FixtureScraper;
+import 'package:focus_garden/study_scraper.dart';
+import 'automation_test.dart' show FixtureScraper, scrapeFixture, studyFixture;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -189,9 +190,33 @@ void main() {
                     child: const Text('open'))))));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('edit-task-star')));
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(saved!.dueAt, task.dueAt);
+    expect(saved!.important, isTrue);
+  });
+
+  testWidgets('recent collection survives reload and opens the collected task',
+      (tester) async {
+    await tester.runAsync(() async {
+      (service.runner as FixtureScraper).value =
+          ScrapePayload.parse(scrapeFixture([studyFixture()]));
+      await service.runScraper();
+      await service.initialize();
+    });
+    await openAuto(tester, const Size(390, 844), Brightness.dark);
+    await tester.tap(find.byKey(const ValueKey('auto-scraper-tab')));
+    await tester.pumpAndSettle();
+    final recent = find.byKey(const ValueKey('recent-scrape'));
+    await tester.ensureVisible(recent);
+    await tester.pumpAndSettle();
+    await tester.tap(recent);
+    await tester.pumpAndSettle();
+    expect(find.text('新增 1'), findsOneWidget);
+    await tester.tap(find.text('数学作业'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskEditor), findsOneWidget);
   });
   for (final size in [const Size(1180, 1000), const Size(390, 844)]) {
     testWidgets(
