@@ -105,6 +105,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'resizing the pinned panel scales the dial, text and controls together',
+      (tester) async {
+    await desktop(tester);
+    final c = AppController()..focusPinned = true;
+    addTearDown(c.dispose);
+    final parts = [
+      find.byType(CircularProgressIndicator),
+      find.text('25:00'),
+      find.text('开始专注'),
+    ];
+    Size paintedSize(Finder finder) {
+      final box = tester.renderObject<RenderBox>(finder);
+      return MatrixUtils.transformRect(
+              box.getTransformTo(null), box.paintBounds)
+          .size;
+    }
+
+    tester.view.physicalSize = const Size(402, 358);
+    await tester.pumpWidget(MaterialApp(home: Home(c)));
+    await tester.pumpAndSettle();
+    final original = parts.map(paintedSize).toList();
+    for (final scale in [0.65, 1.6]) {
+      tester.view.physicalSize = Size(402 * scale, 358 * scale);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < parts.length; i++) {
+        final actual = paintedSize(parts[i]);
+        expect(actual.width / original[i].width, closeTo(scale, .01));
+        expect(actual.height / original[i].height, closeTo(scale, .01));
+      }
+      expect(find.text('开始专注').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('glass foreground stays neutral on a $brightness theme',
         (tester) async {

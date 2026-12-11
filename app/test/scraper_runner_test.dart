@@ -63,6 +63,55 @@ out=pathlib.Path(a.out_dir); out.mkdir(parents=True, exist_ok=True)
     expect(result.assignments.length, 1);
   });
 
+  test(
+      'Edge mode uses the bundled script and a persistent profile without a MOOC cookie file',
+      () async {
+    final profile = '${root.path}/专用 Edge';
+    runner = PythonStudyScraperRunner(
+        bundledScript: config.scriptPath, edgeProfile: profile);
+    final script = File(config.scriptPath);
+    final fixture = (await script.readAsString())
+        .replaceAll('--icourse163-cookie', '--icourse-edge-profile')
+        .replaceAll(
+            "a.source=='chaoxing' and pathlib.Path(a.chaoxing_cookie).is_file()",
+            "a.source=='icourse163' and a.icourse_edge_profile==${jsonEncode(profile)}");
+    await script.writeAsString(fixture);
+    final settings = config.copyWith({
+      'mooc': true,
+      'moocEdge': true,
+      'chaoxing': false,
+      'scriptPath': '',
+      'moocCookiePath': ''
+    });
+    final result =
+        await runner.run(settings, Directory('${root.path}/edge-run'));
+    expect(result.assignments.length, 1);
+    expect(AutomationSettings.fromJson({'mooc': true}).moocEdge, false);
+  });
+
+  test(
+      'expired MOOC session reports recovery while preserving successful sources',
+      () {
+    final data = jsonDecode(payload) as Map<String, dynamic>;
+    final expired = {
+      'platform': 'icourse163',
+      'ok': false,
+      'warnings': ['edge_login']
+    };
+    data['sources'] = [
+      {'platform': 'chaoxing', 'ok': true},
+      expired
+    ];
+    final partial = ScrapePayload.parse(jsonEncode(data));
+    expect(partial.assignments, hasLength(1));
+    expect(partial.recovery, contains('登录中国大学MOOC'));
+    data['sources'] = [expired];
+    expect(
+        () => ScrapePayload.parse(jsonEncode(data)),
+        throwsA(isA<FormatException>()
+            .having((e) => e.message, 'recovery', contains('登录中国大学MOOC'))));
+  });
+
   test('failed process cannot import an otherwise valid result', () async {
     await File(config.scriptPath)
         .writeAsString('\nsys.exit(2)\n', mode: FileMode.append);

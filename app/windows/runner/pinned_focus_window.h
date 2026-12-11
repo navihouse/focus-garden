@@ -27,6 +27,8 @@ class PinnedFocusWindow {
 
   bool Restore(HWND window);
   bool ClipGlass(HWND window, int width, int height);
+  RECT sizing_start_{};
+  int preferred_width_dip_ = 402;
   SIZE clip_size_{};
   bool compositor_corners_ = false;
   bool glass_available_ = false;

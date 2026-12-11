@@ -10,6 +10,39 @@ import 'domain/reports.dart';
 
 const scraperPlatforms = {'chaoxing': '学习通', 'icourse163': '中国大学MOOC'};
 
+String moocEdgeProfile(Directory data) =>
+    p.join(data.path, 'mooc-edge-profile');
+
+Future<void> openMoocLogin(Directory data) async {
+  for (final base in ['ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA']) {
+    final root = Platform.environment[base];
+    if (root == null) continue;
+    final executable =
+        p.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+    if (!await File(executable).exists()) continue;
+    await Process.start(
+        executable,
+        [
+          '--user-data-dir=${moocEdgeProfile(data)}',
+          '--no-first-run',
+          '--disable-background-mode',
+          '--new-window',
+          'https://www.icourse163.org/',
+        ],
+        mode: ProcessStartMode.detached);
+    return;
+  }
+  throw const FormatException('未找到 Microsoft Edge，请先安装 Edge。');
+}
+
+const _edgeMessages = {
+  'edge_login': '请点击「登录中国大学MOOC」，登录后关闭专用 Edge 窗口，再立即采集。',
+  'edge_dependency': '请为配置的 Python 安装浏览器依赖：python -m pip install playwright。',
+  'edge_launch': '无法启动专用 Edge。请关闭登录窗口，并确认已安装 Microsoft Edge。',
+  'edge_network': '无法连接中国大学MOOC，请检查网络后重试。',
+  'edge_check': '未能读取课程，请在专用 Edge 中确认账号及选课情况后重试。',
+};
+
 DateTime scraperTime(String value) {
   final match = RegExp(
           r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$')
@@ -91,9 +124,10 @@ class ScrapePayload {
   final List<StudyAssignment> assignments;
   final List<String> incompletePlatforms;
   final int ignoredExpired;
+  final String recovery;
   const ScrapePayload(
       this.generatedAt, this.assignments, this.incompletePlatforms,
-      {this.ignoredExpired = 0});
+      {this.ignoredExpired = 0, this.recovery = ''});
   factory ScrapePayload.parse(String text) {
     if (text.length > 10 * 1024 * 1024) {
       throw const FormatException('采集结果超过 10 MB');
@@ -108,6 +142,7 @@ class ScrapePayload {
     }
     final successful = <String>{}, incomplete = <String>[];
     final seenPlatforms = <String>{};
+    var recovery = '';
     for (final value in data['sources'] as List) {
       final source = asJson(value), platform = source['platform'];
       if (!scraperPlatforms.containsKey(platform) ||
@@ -116,13 +151,21 @@ class ScrapePayload {
         throw const FormatException('采集平台信息无效');
       }
       if (source['ok'] == true) successful.add(platform);
+      if (platform == 'icourse163' && source['ok'] == false) {
+        for (final warning in source['warnings'] as List? ?? []) {
+          if (_edgeMessages.containsKey(warning)) {
+            recovery = _edgeMessages[warning]!;
+          }
+        }
+      }
       if (source['ok'] != true ||
           (source['warnings'] as List? ?? []).isNotEmpty) {
         incomplete.add(scraperPlatforms[platform]!);
       }
     }
     if (successful.isEmpty) {
-      throw const FormatException('采集平台均未成功，请检查登录状态和网络');
+      throw FormatException(
+          recovery.isEmpty ? '采集平台均未成功，请检查登录状态和网络' : recovery);
     }
     final assignments = <StudyAssignment>[];
     final seen = <String>{};
@@ -148,7 +191,8 @@ class ScrapePayload {
       final status = field('status', 100, empty: true);
       if (['已完成', '已提交', '已批阅', '已交', '待批阅', '已评', '已阅', '查看答案']
               .any(status.contains) ||
-          (item['extra'] is Map && asJson(item['extra'])['completed'] == true)) {
+          (item['extra'] is Map &&
+              asJson(item['extra'])['completed'] == true)) {
         continue;
       }
       final rawUrl = field('url', 4096, empty: true);
@@ -173,7 +217,7 @@ class ScrapePayload {
       throw const FormatException('忽略任务数量无效');
     }
     return ScrapePayload(generated, assignments, incomplete,
-        ignoredExpired: ignored);
+        ignoredExpired: ignored, recovery: recovery);
   }
 }
 
@@ -183,6 +227,8 @@ abstract class StudyScraperRunner {
 }
 
 class PythonStudyScraperRunner implements StudyScraperRunner {
+  final String bundledScript, edgeProfile;
+  PythonStudyScraperRunner({this.bundledScript = '', this.edgeProfile = ''});
   Process? _process;
   bool _cancelled = false;
   @override
@@ -192,13 +238,14 @@ class PythonStudyScraperRunner implements StudyScraperRunner {
     if (!settings.chaoxing && !settings.mooc) {
       throw const FormatException('请先选择学习通或中国大学MOOC');
     }
-    if (settings.scriptPath.isEmpty ||
-        !await File(settings.scriptPath).exists()) {
+    final useEdge = settings.mooc && settings.moocEdge;
+    final script = useEdge ? bundledScript : settings.scriptPath;
+    if (script.isEmpty || !await File(script).exists()) {
       throw const FormatException('找不到采集脚本，请在 AUTO 中重新选择');
     }
     for (final path in [
-      if (settings.chaoxing) settings.chaoxingCookiePath,
-      if (settings.mooc) settings.moocCookiePath,
+      if (settings.chaoxing && !useEdge) settings.chaoxingCookiePath,
+      if (settings.mooc && !useEdge) settings.moocCookiePath,
     ]) {
       if (path.isEmpty || !await File(path).exists()) {
         throw const FormatException('请先配置所选平台的 Cookie 文件');
@@ -215,13 +262,18 @@ class PythonStudyScraperRunner implements StudyScraperRunner {
       _process = await Process.start(
           settings.pythonPath,
           [
-            settings.scriptPath,
+            script,
             '--source',
             source,
             '--chaoxing-cookie',
             settings.chaoxingCookiePath,
-            '--icourse163-cookie',
-            settings.moocCookiePath,
+            if (useEdge) ...[
+              '--icourse-edge-profile',
+              edgeProfile
+            ] else ...[
+              '--icourse163-cookie',
+              settings.moocCookiePath
+            ],
             '--out-dir',
             output.path,
             '--quiet',
@@ -232,7 +284,7 @@ class PythonStudyScraperRunner implements StudyScraperRunner {
             '--timeout',
             '20',
           ],
-          workingDirectory: p.dirname(settings.scriptPath),
+          workingDirectory: p.dirname(script),
           runInShell: false,
           environment: {'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1'});
       if (_cancelled) _process!.kill();
@@ -248,6 +300,10 @@ class PythonStudyScraperRunner implements StudyScraperRunner {
       await Future.wait([out, err]);
       if (_cancelled) throw const FormatException('采集已取消');
       if (exit != 0) {
+        if (exit == 2 && useEdge) {
+          throw const FormatException(
+              '采集失败，请检查网络，在「登录中国大学MOOC」确认登录；同时采集学习通时，也请检查其 Cookie 文件。');
+        }
         throw FormatException(exit == 2
             ? '采集未成功，请检查 Cookie 是否过期、所选平台和网络'
             : '脚本运行失败，请确认 Python、requests 依赖及输出目录可用');

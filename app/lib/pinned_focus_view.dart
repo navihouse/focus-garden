@@ -1,5 +1,7 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app_controller.dart';
 
@@ -97,18 +99,25 @@ class _PinnedFocusViewState extends State<PinnedFocusView> {
                                             .invokeMethod<void>(
                                                 'startPinnedWindowDrag');
                                       }))),
-                          Center(
-                              child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            IgnorePointer(child: widget.dial),
-                                            const SizedBox(height: 20),
-                                            widget.controls
-                                          ])))),
+                          Positioned.fill(
+                              child: FittedBox(
+                                  fit: BoxFit.contain,
+                                  child: SizedBox(
+                                      width: 402,
+                                      height: 358,
+                                      child: Padding(
+                                          padding: const EdgeInsets.all(12),
+                                          child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    IgnorePointer(
+                                                        child: widget.dial),
+                                                    const SizedBox(height: 20),
+                                                    widget.controls
+                                                  ])))))),
                           Positioned(
                               top: 4,
                               right: 4,
@@ -138,6 +147,39 @@ class _PinnedFocusViewState extends State<PinnedFocusView> {
                                                                     .height)));
                                                   }))
                                           : null))),
+                          for (final (edge, x, y, cursor) in _resizeHandles)
+                            Positioned(
+                              left: x <= 0 ? 0 : null,
+                              right: x >= 0 ? 0 : null,
+                              top: y <= 0 ? 0 : null,
+                              bottom: y >= 0 ? 0 : null,
+                              width: x == 0 ? null : (y == 0 ? 7 : 14),
+                              height: y == 0 ? null : (x == 0 ? 7 : 14),
+                              child: MouseRegion(
+                                cursor: cursor,
+                                child: Listener(
+                                  behavior: HitTestBehavior.opaque,
+                                  onPointerDown: (event) {
+                                    if (event.kind == PointerDeviceKind.mouse &&
+                                        event.buttons == kPrimaryMouseButton) {
+                                      windowManager.startResizing(edge);
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
                         ]))))));
   }
 }
+
+// Edges precede corners so diagonal handles win in their overlapping area.
+const _resizeHandles = [
+  (ResizeEdge.left, -1, 0, SystemMouseCursors.resizeLeftRight),
+  (ResizeEdge.right, 1, 0, SystemMouseCursors.resizeLeftRight),
+  (ResizeEdge.top, 0, -1, SystemMouseCursors.resizeUpDown),
+  (ResizeEdge.bottom, 0, 1, SystemMouseCursors.resizeUpDown),
+  (ResizeEdge.topLeft, -1, -1, SystemMouseCursors.resizeUpLeftDownRight),
+  (ResizeEdge.topRight, 1, -1, SystemMouseCursors.resizeUpRightDownLeft),
+  (ResizeEdge.bottomLeft, -1, 1, SystemMouseCursors.resizeUpRightDownLeft),
+  (ResizeEdge.bottomRight, 1, 1, SystemMouseCursors.resizeUpLeftDownRight),
+];

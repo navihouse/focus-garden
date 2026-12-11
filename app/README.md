@@ -1,19 +1,19 @@
-# 专注花园 1.15.0 使用说明
+# 专注花园 1.16.0 使用说明
 
 Windows 与 Android 离线番茄钟，无需登录。任务、音乐及记录保存在设备本地。
 
-首次使用可从下方“开始专注”做起。各版本的功能变化与备份兼容说明见 [项目更新历史](https://github.com/navihouse/focus-garden/blob/v1.15.0/README.md#更新历史)。
+首次使用可从下方“开始专注”做起。各版本的功能变化与备份兼容说明见 [项目更新历史](https://github.com/navihouse/focus-garden/blob/v1.16.0/README.md#更新历史)。
 
 ## 安装与升级
 
-Windows 和 Android 的正式包均为 1.15.0（构建号 23）。[前往 GitHub 下载](https://github.com/navihouse/focus-garden/releases/tag/v1.15.0)
+Windows 和 Android 的正式包均为 1.16.0（构建号 24）。[前往 GitHub 下载](https://github.com/navihouse/focus-garden/releases/tag/v1.16.0)
 
-- **Windows** 下载 `FocusGarden-1.15.0-Windows-x64.zip`，完整解压后打开 `focus_garden.exe`，保留 DLL 与 `data` 文件夹。升级前在旧版托盘右键选择“保存并退出”，再从新目录启动。首次运行会添加开始菜单入口，按 Win 键搜索 FocusGarden 或“专注花园”即可打开。
-- **Android** 在手机上打开 `FocusGarden-1.15.0-Android.apk`。已有官方版本时，按系统提示选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
+- **Windows** 下载 `FocusGarden-1.16.0-Windows-x64.zip`，完整解压后打开 `focus_garden.exe`，保留 DLL 与 `data` 文件夹。升级前在旧版托盘右键选择“保存并退出”，再从新目录启动。首次运行会添加开始菜单入口，按 Win 键搜索 FocusGarden 或“专注花园”即可打开。
+- **Android** 在手机上打开 `FocusGarden-1.16.0-Android.apk`。已有官方版本时，按系统提示选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
 
 ## Windows 置顶计时小窗
 
-1. 点击专注页右上角的图钉，切换为圆角毛玻璃小窗。白色数字、圆环和灰白按钮悬在模糊背景上。拖动圆环或空白处，小窗会映出新位置后方桌面的颜色。
+1. 点击专注页右上角的图钉，切换为圆角毛玻璃小窗。白色数字、圆环和灰白按钮悬在模糊背景上。用鼠标拖动小窗任意一条边或一个角即可等比缩放，圆环、数字和按钮会一起变大或变小。拖动圆环或空白处，小窗会映出新位置后方桌面的颜色。
 2. 在小窗上右键可快速切换透明度。要精确调整，打开主窗口的“设置”，将“置顶窗口透明度”调至 0%–70% 后保存。默认 20%，升级后沿用原值。数值越高，玻璃透出的背景颜色越明显，计时文字和按钮保持清晰。
 3. 在小窗有焦点时按 Esc，或右键选择“取消置顶”，即可恢复主窗口原有的位置、大小和最大化状态。切换期间计时和音乐照常运行，下次置顶会记住透明度。
 
@@ -83,9 +83,11 @@ Windows 和 Android 的正式包均为 1.15.0（构建号 23）。[前往 GitHub
 
 ### Windows 采集设置
 
-打开“学习平台采集”→“配置采集”，选择 Python（默认 `python`）、脚本、需要的平台和对应 Cookie 文本文件，再选择新任务保存到哪个分组。Python 需要 `requests` 依赖，缺失时可运行 `python -m pip install requests`。
+打开 Windows 的 AUTO → 学习平台采集 → 配置采集，勾选「中国大学MOOC」和「使用 Edge 登录 MOOC」。保存后点击「登录中国大学MOOC」，在专用窗口登录并确认能看到自己的课程。关闭该窗口后点击「立即采集」。每日采集会复用这份本地会话，平台要求验证时再次点击登录。此模式使用内置采集脚本，学习通仍使用自己的 Cookie 文件。电脑需安装 Microsoft Edge，所选 Python 需安装 `requests` 和 `playwright`（`python -m pip install requests playwright`）。
 
-优先使用已有的 `D:\Pomodoro Technique\study-scraper\study_scraper.py`，发布包也附带同一份脚本，其他电脑默认使用内置副本。登录平台后将浏览器请求 Cookie 内容保存为自己的本地文件，分别选择学习通或中国大学MOOC 文件；默认寻找脚本旁 `cookies/chaoxing.txt`、`cookies/icourse163.txt`。不要求填写密码，也不上传 Cookie。仅选择自己使用的平台即可。
+使用 Cookie 文件时，打开“学习平台采集”→“配置采集”，选择 Python（默认 `python`）、脚本、需要的平台和对应 Cookie 文本文件，再选择新任务保存到哪个分组。Python 需要 `requests` 依赖，缺失时可运行 `python -m pip install requests`。
+
+优先使用已有的 `D:\Pomodoro Technique\study-scraper\study_scraper.py`，发布包也附带内置采集脚本，其他电脑默认使用内置副本。登录平台后将浏览器请求 Cookie 内容保存为自己的本地文件，分别选择学习通或中国大学MOOC 文件；默认寻找脚本旁 `cookies/chaoxing.txt`、`cookies/icourse163.txt`。不要求填写密码，也不上传 Cookie。仅选择自己使用的平台即可。
 
 点击“立即采集”验证设置，确认结果后开启每日采集并设置时间（默认 07:30）。采集在后台独立运行，不阻塞番茄钟；一次未结束时不会重复启动，可取消。失败时查看提示并手动重试；当天不反复自动重试，次日继续执行。最近采集区域显示时间、数量及失败或不完整提示。
 
@@ -220,7 +222,7 @@ ColorOS 16 / 荣耀 400 MagicOS 10 仍需用户真机验收，旧系统继续使
 
 ## 开发
 
-Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。详见 [构建说明](https://github.com/navihouse/focus-garden/blob/v1.15.0/app/scripts/README.md)。
+Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。详见 [构建说明](https://github.com/navihouse/focus-garden/blob/v1.16.0/app/scripts/README.md)。
 
 ```powershell
 cd 'D:\Pomodoro Technique\app'

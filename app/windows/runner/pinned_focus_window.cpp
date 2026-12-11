@@ -7,6 +7,40 @@
 namespace {
 constexpr int kCompactWidth = 402;
 constexpr int kCompactHeight = 358;
+constexpr int kMinimumWidthDip = 240;
+
+LONG HeightForWidth(LONG width) {
+  return MulDiv(width, kCompactHeight, kCompactWidth);
+}
+
+LONG FitWidth(LONG width, UINT dpi, const RECT& work) {
+  // Floor the height-derived limit so rounding never exceeds the usable area.
+  const LONG max_width = std::max<LONG>(1, std::min<LONG>(work.right - work.left,
+      static_cast<LONG>((work.bottom - work.top) * 1LL * kCompactWidth / kCompactHeight)));
+  return std::clamp(width, std::min<LONG>(MulDiv(kMinimumWidthDip, dpi, 96), max_width), max_width);
+}
+
+void SizeFromEdge(WPARAM edge, const RECT& start, const RECT& work, UINT dpi, RECT* rect) {
+  const bool left = edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT;
+  const bool right = edge == WMSZ_RIGHT || edge == WMSZ_TOPRIGHT || edge == WMSZ_BOTTOMRIGHT;
+  const bool top = edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT;
+  const bool bottom = edge == WMSZ_BOTTOM || edge == WMSZ_BOTTOMLEFT || edge == WMSZ_BOTTOMRIGHT;
+  const LONG start_width = start.right - start.left;
+  const LONG from_x = left ? start.right - rect->left : rect->right - start.left;
+  const LONG dragged_height = top ? start.bottom - rect->top : rect->bottom - start.top;
+  const LONG from_y = MulDiv(dragged_height, kCompactWidth, kCompactHeight);
+  const bool use_y = !(left || right) || ((top || bottom) &&
+      std::abs(from_y - start_width) > std::abs(from_x - start_width));
+  const LONG width = FitWidth(use_y ? from_y : from_x, dpi, work);
+  const LONG height = HeightForWidth(width);
+  // Keep the opposite corner (or the opposite edge's midpoint) stationary.
+  rect->left = left ? start.right - width : right ? start.left :
+      start.left + (start_width - width) / 2;
+  rect->top = top ? start.bottom - height : bottom ? start.top :
+      start.top + (start.bottom - start.top - height) / 2;
+  rect->right = rect->left + width;
+  rect->bottom = rect->top + height;
+}
 constexpr UINT kRefreshFrame = SWP_FRAMECHANGED | SWP_NOACTIVATE;
 constexpr UINT kStartFocusDrag = WM_APP + 31;
 constexpr int kCornerRadiusDip = 8;
@@ -120,8 +154,8 @@ bool PinnedFocusWindow::SetPinned(HWND window, bool pinned, double opacity) {
   const UINT dpi = GetDpiForWindow(window);
   if (!dpi) return false;
   const RECT& work = monitor.rcWork;
-  const LONG width = std::min<LONG>(MulDiv(kCompactWidth, dpi, 96), work.right - work.left);
-  const LONG height = std::min<LONG>(MulDiv(kCompactHeight, dpi, 96), work.bottom - work.top);
+  const LONG width = FitWidth(MulDiv(preferred_width_dip_, dpi, 96), dpi, work);
+  const LONG height = HeightForWidth(width);
   const LONG x = std::clamp(bounds.left + (bounds.right - bounds.left - width) / 2,
                             work.left, work.right - width);
   const LONG y = std::clamp(bounds.top + (bounds.bottom - bounds.top - height) / 2,
@@ -135,13 +169,13 @@ bool PinnedFocusWindow::SetPinned(HWND window, bool pinned, double opacity) {
   const int rounded = 2;  // DWMWCP_ROUND
   compositor_corners_ = supports_corners && SUCCEEDED(
       DwmSetWindowAttribute(window, kCornerPreference, &rounded, sizeof(rounded)));
-  const LONG_PTR style = (GetWindowLongPtr(window, GWL_STYLE) & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
+  const LONG_PTR style = (GetWindowLongPtr(window, GWL_STYLE) & ~WS_OVERLAPPEDWINDOW) | WS_POPUP | WS_THICKFRAME;
   const LONG_PTR extended = state.extended_style & ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE |
                             WS_EX_STATICEDGE | WS_EX_DLGMODALFRAME | WS_EX_LAYERED);
   if (WriteStyle(window, GWL_STYLE, style) &&
       WriteStyle(window, GWL_EXSTYLE, extended) &&
-      SetOpacity(window, opacity) &&
       SetWindowPos(window, HWND_TOPMOST, x, y, width, height, kRefreshFrame) &&
+      SetOpacity(window, opacity) &&
       ClipGlass(window, width, height)) {
     return true;
   }
@@ -193,6 +227,25 @@ std::optional<LRESULT> PinnedFocusWindow::HandleMessage(
     return 0;
   }
   if (!compact_) return std::nullopt;
+  // Keep Windows' native sizing loop but give the entire borderless surface to Flutter.
+  if (message == WM_NCCALCSIZE) return 0;
+  if (message == WM_ENTERSIZEMOVE) GetWindowRect(window, &sizing_start_);
+  if (message == WM_SIZING) {
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    const UINT dpi = GetDpiForWindow(window);
+    if (dpi && GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) {
+      auto* rect = reinterpret_cast<RECT*>(lparam);
+      SizeFromEdge(wparam, sizing_start_, monitor.rcWork, dpi, rect);
+      return TRUE;
+    }
+  }
+  if (message == WM_EXITSIZEMOVE) {
+    RECT rect;
+    const UINT dpi = GetDpiForWindow(window);
+    if (dpi && GetWindowRect(window, &rect))
+      preferred_width_dip_ = MulDiv(rect.right - rect.left, 96, dpi);
+  }
   if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
     ClipGlass(window, LOWORD(lparam), HIWORD(lparam));
   }
@@ -201,14 +254,14 @@ std::optional<LRESULT> PinnedFocusWindow::HandleMessage(
     // normal message path still updates Flutter and moves to the suggested rect.
     auto* size = reinterpret_cast<SIZE*>(lparam);
     const int dpi = static_cast<int>(wparam);
-    size->cx = MulDiv(kCompactWidth, dpi, 96);
-    size->cy = MulDiv(kCompactHeight, dpi, 96);
+    size->cx = MulDiv(preferred_width_dip_, dpi, 96);
+    size->cy = HeightForWidth(size->cx);
     return TRUE;
   }
   // window_manager imposes the full dashboard's minimum tracking size.
   if (message == WM_GETMINMAXINFO) return DefWindowProc(window, message, wparam, lparam);
   if (message == WM_SYSCOMMAND &&
-      ((wparam & 0xfff0) == SC_MAXIMIZE || (wparam & 0xfff0) == SC_SIZE)) {
+      (wparam & 0xfff0) == SC_MAXIMIZE) {
     return 0;
   }
   return std::nullopt;

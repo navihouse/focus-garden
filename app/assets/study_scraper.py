@@ -54,8 +54,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# 版本号：用来判断当前文件是不是被旧副本覆盖过（2026-11-15.2 = 含以下修复）
-SCRIPT_BUILD = "2026-11-15.2"
+SCRIPT_BUILD = "2026-12-11.1"
 
 # 脚本所在目录。所有相对路径（cookies/、out/）都相对**脚本**解析，
 # 而不是相对当前工作目录 —— 否则在 VS Code / 任务计划里双击运行，
@@ -1095,13 +1094,11 @@ def ic_items_from_moc(moc: dict[str, Any], course: dict[str, Any], now: datetime
     return items
 
 
-def ic_fetch_moc(http: Http, csrf: str, course: dict[str, Any], log) -> dict[str, Any] | None:
-    url = f"{IC_TERM_URL}?csrfKey={quote(csrf)}"
+def ic_fetch_moc(post, course: dict[str, Any], log) -> dict[str, Any] | None:
     referer = ic_learn_url(course, "testlist")
     for attempt in range(3):
         try:
-            resp = http.post(url, data={"termId": course["term_id"]},
-                             headers=IC_HEADERS(csrf), referer=referer)
+            resp = post(IC_TERM_URL, {"termId": course["term_id"]}, referer)
         except HttpError as exc:
             log(f"    ! {course['name']} 课程结构请求失败：{exc}")
             return None
@@ -1140,16 +1137,24 @@ def collect_icourse163(cookies: dict[str, str], args, log) -> tuple[list[Item], 
     # 随后带着旧 csrfKey 打 .rpc 就会返回 {"code":-1002,"message":"非法跨域请求"}。
     # 只有 Cookie 里真的没有 NTESSTUDYSI 时才去首页（那种情况下面已经直接报错了）。
 
+    def post(endpoint, data, referer):
+        return http.post(f"{endpoint}?csrfKey={quote(csrf, safe='')}", data=data,
+                         headers=IC_HEADERS(csrf), referer=referer)
+
+    return ic_collect_courses(post, args, log, sequential=False)
+
+
+def ic_collect_courses(post, args, log, *, sequential):
+    report = SourceReport(PLATFORM_ICOURSE163)
     courses: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for course_type in ("1", "2"):
         for page in range(1, IC_MAX_PAGES + 1):
-            url = f"{IC_PANEL_URL}?csrfKey={quote(csrf)}"
             try:
-                resp = http.post(
-                    url,
-                    data={"type": "30", "p": str(page), "psize": str(IC_PAGE_SIZE), "courseType": course_type},
-                    headers=IC_HEADERS(csrf), referer=f"{IC_ORIGIN}/",
+                resp = post(
+                    IC_PANEL_URL,
+                    {"type": "30", "p": str(page), "psize": str(IC_PAGE_SIZE), "courseType": course_type},
+                    f"{IC_ORIGIN}/",
                 )
             except HttpError as exc:
                 report.ok = False
@@ -1191,17 +1196,96 @@ def collect_icourse163(cookies: dict[str, str], args, log) -> tuple[list[Item], 
     now = now_cst()
     items: list[Item] = []
 
-    def work(course: dict[str, Any]) -> list[Item]:
-        moc = ic_fetch_moc(http, csrf, course, log)
+    def work(course: dict[str, Any]) -> list[Item] | None:
+        moc = ic_fetch_moc(post, course, log)
         if moc is None:
-            return []
+            return None
         return ic_items_from_moc(moc, course, now)
 
-    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        for produced in pool.map(work, courses):
-            items.extend(produced)
+    def collect(results):
+        for produced in results:
+            if produced is None:
+                report.warnings.append("部分课程的任务暂时无法读取")
+            else:
+                items.extend(produced)
+
+    if sequential:
+        collect(map(work, courses))
+    else:
+        with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+            collect(pool.map(work, courses))
     report.items = len(items)
     return items, report
+
+
+def collect_icourse_edge(profile, args, log):
+    """Use the dedicated profile. Only the two fixed MOOC RPCs receive the CSRF header."""
+    def failed(reason):
+        return [], SourceReport(PLATFORM_ICOURSE163, ok=False, warnings=[reason])
+
+    if not Path(profile, "Default").is_dir():
+        return failed("edge_login")
+    try:
+        from playwright.sync_api import sync_playwright, Error
+    except ImportError:
+        return failed("edge_dependency")
+    try:
+        with sync_playwright() as driver:
+            try:
+                context = driver.chromium.launch_persistent_context(
+                    profile, channel="msedge", headless=True, chromium_sandbox=True,
+                    args=["--disable-background-mode"])
+            except Error:
+                return failed("edge_launch")
+            try:
+                page = context.pages[0] if context.pages else context.new_page()
+                landing = page.goto(IC_ORIGIN, wait_until="load", timeout=args.timeout * 1000)
+                if landing is None or landing.status >= 400:
+                    return failed("edge_network")
+                if urlsplit(page.url).netloc != urlsplit(IC_ORIGIN).netloc:
+                    return failed("edge_login")
+
+                def post(endpoint, data, referer):
+                    if endpoint not in (IC_PANEL_URL, IC_TERM_URL):
+                        raise ValueError("Unknown MOOC endpoint")
+                    csrf = next((c["value"] for c in context.cookies([endpoint])
+                                 if c["name"] == "NTESSTUDYSI"), None)
+                    if not csrf:
+                        raise AuthExpired("edge_login")
+                    response = context.request.post(
+                        f"{endpoint}?csrfKey={quote(csrf, safe='')}", form=data,
+                        headers={**IC_HEADERS(csrf), "Referer": referer},
+                        max_redirects=0, timeout=args.timeout * 1000)
+                    try:
+                        if response.status in (401, 403) or 300 <= response.status < 400:
+                            raise AuthExpired("edge_login")
+                        if response.status >= 400:
+                            raise ConnectionError("edge_network")
+                        # Detach the response body before releasing Playwright buffers.
+                        result = requests.Response()
+                        result.status_code = response.status
+                        result._content = response.body()
+                        try:
+                            payload = result.json()
+                        except ValueError:
+                            raise ConnectionError("edge_response") from None
+                        if isinstance(payload, dict) and any(word in str(payload.get("message") or
+                                payload.get("msg") or "") for word in ("未登录", "请先登录", "请登录", "登录过期")):
+                            raise AuthExpired("edge_login")
+                        return result
+                    finally:
+                        response.dispose()
+
+                items, report = ic_collect_courses(post, args, log, sequential=True)
+                if not report.ok:
+                    return failed("edge_check")
+                return items, report
+            finally:
+                context.close()
+    except AuthExpired:
+        return failed("edge_login")
+    except (Error, OSError, HttpError):
+        return failed("edge_network")
 
 
 # --------------------------------------------------------------------------- #
@@ -1461,6 +1545,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="学习通 Cookie 文件（默认 cookies/chaoxing.txt）")
     p.add_argument("--icourse163-cookie", default="cookies/icourse163.txt",
                    help="中国大学MOOC Cookie 文件（默认 cookies/icourse163.txt）")
+    p.add_argument("--icourse-edge-profile", help="专注花园专用 Edge 登录目录")
     p.add_argument("--cookie", default=None,
                    help="直接给 Cookie 字符串，覆盖上面的两个文件（只适合单平台）")
     p.add_argument("-o", "--out-dir", default="out", help="输出目录（默认 out/）")
@@ -1570,6 +1655,9 @@ def main(argv: list[str] | None = None) -> int:
     # 先把 Cookie 统统读出来：少一个文件就地报错，不要白发请求
     cookie_map: dict[str, dict[str, str]] = {}
     for platform in wants:
+        if platform == PLATFORM_ICOURSE163 and args.icourse_edge_profile:
+            cookie_map[platform] = {}
+            continue
         path = args.chaoxing_cookie if platform == PLATFORM_CHAOXING else args.icourse163_cookie
         try:
             cookie_map[platform] = load_cookies(None, args.cookie) if args.cookie else load_cookies(path)
@@ -1590,6 +1678,8 @@ def main(argv: list[str] | None = None) -> int:
             if platform == PLATFORM_CHAOXING:
                 log("学习通：登录中…")
                 items, report = collect_chaoxing(cookies, args, log)
+            elif args.icourse_edge_profile:
+                items, report = collect_icourse_edge(args.icourse_edge_profile, args, log)
             else:
                 log("中国大学MOOC：登录中…")
                 items, report = collect_icourse163(cookies, args, log)
@@ -1614,6 +1704,8 @@ def main(argv: list[str] | None = None) -> int:
     for platform in wants:
         if platform in cookie_map:
             run(platform, cookie_map[platform])
+        else:
+            reports.append(SourceReport(platform, ok=False, warnings=["缺少 Cookie 文件"]))
 
     stats = {}
     kept = filter_items(all_items, args.include_all, args.horizon_days, now,
@@ -1650,7 +1742,7 @@ def main(argv: list[str] | None = None) -> int:
             log(f"  ⚠️ {PLATFORM_LABEL.get(report.platform, report.platform)}：{warning}")
     log(f"已写入：{json_path}  |  {md_path}")
 
-    if fatal and not kept:
+    if fatal and not any(report.ok for report in reports):
         print("\n".join(f"[失败] {msg}" for msg in fatal), file=sys.stderr)
         return 2
     return 0

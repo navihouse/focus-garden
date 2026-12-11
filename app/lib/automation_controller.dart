@@ -377,6 +377,7 @@ class AutomationController extends ChangeNotifier {
       detail = result.label;
       if (payload.incompletePlatforms.isNotEmpty) {
         failure = '${payload.incompletePlatforms.join('、')}采集不完整，请检查登录状态和网络。';
+        if (payload.recovery.isNotEmpty) failure += payload.recovery;
       }
     } catch (e) {
       if (_closed) return;

@@ -213,7 +213,9 @@ class AppController extends ChangeNotifier {
         tasks: () => tasks,
         serialize: _serializeAutomation,
         refreshTasks: refresh,
-        runner: PythonStudyScraperRunner(),
+        runner: PythonStudyScraperRunner(
+            bundledScript: managed.path,
+            edgeProfile: moocEdgeProfile(dataDirectory)),
         supportsScraper: Platform.isWindows,
         initialSettings: defaults);
     await next.initialize();

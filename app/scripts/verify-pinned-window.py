@@ -104,7 +104,8 @@ def sample_material(window, fixture, canvas, stage, folder):
     def snap(crop=rect):
         fixture.update()
         ctypes.windll.dwmapi.DwmFlush()
-        time.sleep(.25)
+        time.sleep(.45)
+        ctypes.windll.dwmapi.DwmFlush()
         verify_coverage(crop)
         frame = capture(crop)
         verify_coverage(crop)
@@ -191,6 +192,54 @@ def sample_material(window, fixture, canvas, stage, folder):
         fixture.update()
 
 
+def verify_mouse_resize(window):
+    user = ctypes.windll.user32
+    pid = win32process.GetWindowThreadProcessId(window)[1]
+    saved_cursor = gui.GetCursorPos()
+    dpi = user.GetDpiForWindow(ctypes.c_void_p(window))
+    inset = max(3, round(5 * dpi / 96))
+    results = []
+    try:
+        for x, y, delta in [(1, 0, 42), (-1, 0, -35), (0, 1, 40), (0, -1, -35),
+                            (1, 1, 44), (-1, 1, -38), (1, -1, 38), (-1, -1, -30)]:
+            left, top, right, bottom = gui.GetWindowRect(window)
+            width = right - left
+            px = left + inset if x < 0 else right - inset if x > 0 else (left + right) // 2
+            py = top + inset if y < 0 else bottom - inset if y > 0 else (top + bottom) // 2
+            target = gui.WindowFromPoint((px, py))
+            check(target and win32process.GetWindowThreadProcessId(target)[1] == pid,
+                  'Resize handle is obscured')
+            user.SetCursorPos(px, py)
+            time.sleep(.15)
+            check(gui.GetCursorPos() == (px, py), f'Cursor did not reach test window at {(px, py)}')
+            user.mouse_event(con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            try:
+                time.sleep(.15)
+                check(user.GetAsyncKeyState(con.VK_LBUTTON) & 0x8000, 'Interactive desktop rejected mouse input')
+                for step in range(1, 9):
+                    user.SetCursorPos(px + x * delta * step // 8, py + y * delta * step // 8)
+                    time.sleep(.04)
+            finally:
+                user.mouse_event(con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            time.sleep(.15)
+            nl, nt, nr, nb = gui.GetWindowRect(window)
+            w, h = nr - nl, nb - nt
+            print(f'Resize {(x,y)}: {width} -> {w} x {h}', flush=True)
+            check((w - width) * (1 if delta > 0 else -1) > 10,
+                  f'Handle {(x,y)} failed to resize: {width} -> {w}')
+            check(abs(h - w * 358 / 402) <= 1, f'Aspect drift: {w} x {h}')
+            if x:
+                check(abs((nl-left) if x > 0 else (nr-right)) <= 1, 'Horizontal anchor moved')
+            if y:
+                check(abs((nt-top) if y > 0 else (nb-bottom)) <= 1, 'Vertical anchor moved')
+            check(gui.GetWindowLong(window, con.GWL_EXSTYLE) & con.WS_EX_TOPMOST,
+                  'Resizing removed topmost')
+            results.append([w, h])
+    finally:
+        user.SetCursorPos(*saved_cursor)
+    return results
+
+
 def verify(executable, folder):
     folder.mkdir(parents=True, exist_ok=True)
     check(not any(folder.iterdir()), 'Use an empty results directory')
@@ -229,12 +278,16 @@ def verify(executable, folder):
             elif stage in ('pinned', 'opaque', 'transparent', 'from-maximized'):
                 dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(window))
                 width, height = rect[2] - rect[0], rect[3] - rect[1]
-                check(abs(width - 402 * dpi / 96) <= 1 and abs(height - 358 * dpi / 96) <= 1,
+                expected = resized[-1] if stage == 'from-maximized' else (402 * dpi / 96, 358 * dpi / 96)
+                check(abs(width - expected[0]) <= 1 and abs(height - expected[1]) <= 1,
                       f'Incorrect compact size at {dpi} DPI: {rect}')
                 check(extended & con.WS_EX_TOPMOST, 'Pinned window lost topmost style')
-                check(not style & (con.WS_CAPTION | con.WS_THICKFRAME), 'Pinned window has a frame')
+                check(not style & con.WS_CAPTION and gui.GetClientRect(window) == (0, 0, width, height),
+                      'Pinned glass no longer fills the borderless window')
                 if stage != 'from-maximized':
                     material[stage] = sample_material(window, fixture, canvas, stage, folder)
+                    if stage == 'transparent':
+                        resized = verify_mouse_resize(window)
                 else:
                     check(placement[1] != con.SW_SHOWMAXIMIZED, 'Pinned window still maximized')
             else:
@@ -266,7 +319,7 @@ def verify(executable, folder):
             check(min(m['cornerResponse']) > max(155, m['backdropChange'] + 25),
                   f'{mode}: backdrop still covered outside the rounded corners: {m}')
         result = {'dpi': dpi, 'compactPixels': [width, height], 'material': material,
-                  'restoredNormalAndMaximized': True, 'focusContinued': True}
+                  'resizedPixels': resized, 'restoredNormalAndMaximized': True, 'focusContinued': True}
         (folder / 'verification.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
         print(json.dumps(result, indent=2))
     finally:

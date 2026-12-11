@@ -334,6 +334,7 @@ class _AutomationPageState extends State<AutomationPage> {
     final cx = TextEditingController(text: config.chaoxingCookiePath);
     final mooc = TextEditingController(text: config.moocCookiePath);
     var cxEnabled = config.chaoxing, moocEnabled = config.mooc;
+    var useEdge = config.moocEdge;
     var groupId =
         widget.controller.groups.any((g) => g.id == config.importGroupId)
             ? config.importGroupId
@@ -388,8 +389,9 @@ class _AutomationPageState extends State<AutomationPage> {
                                     const SizedBox(height: 16),
                                     pathField('auto-python-path',
                                         'Python 程序或命令', python),
-                                    pathField(
-                                        'auto-script-path', '采集脚本', script),
+                                    if (!(moocEnabled && useEdge))
+                                      pathField(
+                                          'auto-script-path', '采集脚本', script),
                                     CheckboxListTile(
                                         contentPadding: EdgeInsets.zero,
                                         title: const Text('学习通'),
@@ -406,6 +408,15 @@ class _AutomationPageState extends State<AutomationPage> {
                                         onChanged: (value) =>
                                             update(() => moocEnabled = value!)),
                                     if (moocEnabled)
+                                      SwitchListTile(
+                                        title: const Text('使用 Edge 登录 MOOC'),
+                                        subtitle: const Text(
+                                            '使用内置采集脚本和专用浏览器会话。首次使用需为所选 Python 安装 playwright。'),
+                                        value: useEdge,
+                                        onChanged: (value) =>
+                                            update(() => useEdge = value),
+                                      ),
+                                    if (moocEnabled && !useEdge)
                                       pathField('auto-mooc-cookie',
                                           'MOOC Cookie 文件', mooc),
                                     DropdownButtonFormField<String>(
@@ -429,7 +440,9 @@ class _AutomationPageState extends State<AutomationPage> {
                                         onChanged: (value) =>
                                             groupId = value ?? ''),
                                     const SizedBox(height: 12),
-                                    const Text('Cookie 文件仅在本机读取。登录过期后更新文件即可。'),
+                                    if (!moocEnabled || !useEdge)
+                                      const Text(
+                                          'Cookie 文件仅在本机读取。登录过期后更新文件即可。'),
                                     if (validation != null)
                                       Text(validation!,
                                           style: TextStyle(
@@ -458,6 +471,7 @@ class _AutomationPageState extends State<AutomationPage> {
                                 'moocCookiePath': mooc.text.trim(),
                                 'chaoxing': cxEnabled,
                                 'mooc': moocEnabled,
+                                'moocEdge': useEdge,
                                 'importGroupId': groupId,
                               }));
                         },
@@ -503,6 +517,13 @@ class _AutomationPageState extends State<AutomationPage> {
                       ? null
                       : () => configureScraper(service),
                   child: const Text('配置采集')),
+              if (service.settings.mooc && service.settings.moocEdge)
+                OutlinedButton.icon(
+                    icon: const Icon(Icons.login),
+                    onPressed: busy || service.scraping
+                        ? null
+                        : () => execute(() => openMoocLogin(service.directory)),
+                    label: const Text('登录中国大学MOOC')),
               FilledButton(
                   key: const ValueKey('auto-run-scraper'),
                   onPressed: busy || service.scraping
@@ -515,6 +536,8 @@ class _AutomationPageState extends State<AutomationPage> {
                     child: const Text('取消采集')),
             ]),
             const SizedBox(height: 12),
+            if (service.settings.mooc && service.settings.moocEdge)
+              const Text('首次使用或登录过期时，在专用 Edge 窗口完成登录。关闭该窗口后点击「立即采集」。'),
             Text(service.nextScrape == null
                 ? '每日采集尚未开启。'
                 : '下次采集 ${_stamp(service.nextScrape!)}'),
