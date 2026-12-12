@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_background.dart';
 import 'domain/reports.dart';
 import 'report_charts.dart';
 
@@ -11,10 +12,10 @@ class FocusTimeAnalysis extends StatelessWidget {
 
   Widget _panel(BuildContext context, String title, List<Widget> children) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: Card(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: GlassPanel(
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

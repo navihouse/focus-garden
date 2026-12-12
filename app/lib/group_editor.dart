@@ -11,8 +11,10 @@ Widget groupDot(TaskGroup group, {double size = 10, Key? key}) => Container(
     key: key,
     width: size,
     height: size,
-    decoration:
-        BoxDecoration(color: groupColor(group), shape: BoxShape.circle));
+    decoration: BoxDecoration(
+        color: groupColor(group),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white38, width: .8)));
 
 Future<void> showGroupManager(BuildContext context, AppController controller) =>
     showDialog<void>(
@@ -32,8 +34,37 @@ class _GroupManagerDialogState extends State<GroupManagerDialog> {
   AppController get c => widget.controller;
   bool savingOrder = false;
 
-  Color colorOf(String hex) =>
-      Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+  Widget colorOption(
+      BuildContext context, String hex, bool selected, VoidCallback onTap) {
+    final fill = Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+    final outline = Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+        button: true,
+        selected: selected,
+        label: '分组颜色 $hex',
+        child: InkWell(
+            key: ValueKey('group-color-$hex'),
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Container(
+                margin: const EdgeInsets.all(4),
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: fill,
+                    border: Border.all(
+                        color:
+                            selected ? outline : outline.withValues(alpha: .24),
+                        width: selected ? 2.5 : 1)),
+                child: selected
+                    ? Icon(Icons.check,
+                        size: 20,
+                        color: fill.computeLuminance() > .18
+                            ? Colors.black
+                            : Colors.white)
+                    : null)));
+  }
 
   Future<void> edit([TaskGroup? group]) async {
     final name = TextEditingController(text: group?.name);
@@ -43,6 +74,7 @@ class _GroupManagerDialogState extends State<GroupManagerDialog> {
         context: context,
         builder: (ctx) => StatefulBuilder(
             builder: (ctx, update) => AlertDialog(
+                    scrollable: true,
                     title: Text(group == null ? '新建分组' : '编辑分组'),
                     content: SizedBox(
                         width: 360,
@@ -72,37 +104,10 @@ class _GroupManagerDialogState extends State<GroupManagerDialog> {
                                       style:
                                           Theme.of(ctx).textTheme.labelLarge),
                                   const SizedBox(height: 8),
-                                  Wrap(spacing: 10, runSpacing: 10, children: [
+                                  Wrap(children: [
                                     for (final hex in TaskGroup.palette)
-                                      Semantics(
-                                          button: true,
-                                          selected: hex == color,
-                                          label: '分组颜色 $hex',
-                                          child: InkWell(
-                                              key: ValueKey('group-color-$hex'),
-                                              borderRadius:
-                                                  BorderRadius.circular(18),
-                                              onTap: () =>
-                                                  update(() => color = hex),
-                                              child: Container(
-                                                  width: 32,
-                                                  height: 32,
-                                                  decoration: BoxDecoration(
-                                                      shape: BoxShape.circle,
-                                                      color: colorOf(hex),
-                                                      border: Border.all(
-                                                          color: hex == color
-                                                              ? Theme.of(ctx)
-                                                                  .colorScheme
-                                                                  .onSurface
-                                                              : Colors
-                                                                  .transparent,
-                                                          width: 2)),
-                                                  child: hex == color
-                                                      ? const Icon(Icons.check,
-                                                          size: 18,
-                                                          color: Colors.white)
-                                                      : null))),
+                                      colorOption(ctx, hex, hex == color,
+                                          () => update(() => color = hex)),
                                   ]),
                                 ]))),
                     actions: [
@@ -163,7 +168,10 @@ class _GroupManagerDialogState extends State<GroupManagerDialog> {
           contentPadding: EdgeInsets.zero,
           leading: groupDot(group,
               key: ValueKey('group-swatch-${group.id}'), size: 14),
-          title: Text(group.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(group.name,
+              style: Theme.of(context).textTheme.titleMedium,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
           subtitle: Text('$count 个任务'),
           trailing: MouseRegion(
             cursor: SystemMouseCursors.grab,
@@ -205,33 +213,34 @@ class _GroupManagerDialogState extends State<GroupManagerDialog> {
                     const SizedBox(height: 8),
                     Text('按住右侧三个点拖动排序，点击可编辑或删除。',
                         style: Theme.of(context).textTheme.bodySmall),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     if (groups.isEmpty)
                       const Padding(
                           padding: EdgeInsets.symmetric(vertical: 24),
                           child: Text('还没有分组。创建后可在任务详情中选择。'))
                     else
-                      ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 320),
-                          child: ReorderableListView.builder(
-                              key: const ValueKey('group-reorder-list'),
-                              padding: EdgeInsets.zero,
-                              shrinkWrap: true,
-                              buildDefaultDragHandles: false,
-                              itemCount: groups.length,
-                              onReorderItem: (oldIndex, newIndex) async {
-                                final id = groups[oldIndex].id;
-                                setState(() => savingOrder = true);
-                                try {
-                                  await c.perform(
-                                      () => c.reorderGroup(id, newIndex));
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => savingOrder = false);
-                                  }
-                                }
-                              },
-                              itemBuilder: (_, i) => row(groups[i], i))),
+                      Flexible(
+                          child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 320),
+                              child: ReorderableListView.builder(
+                                  key: const ValueKey('group-reorder-list'),
+                                  padding: EdgeInsets.zero,
+                                  shrinkWrap: true,
+                                  buildDefaultDragHandles: false,
+                                  itemCount: groups.length,
+                                  onReorderItem: (oldIndex, newIndex) async {
+                                    final id = groups[oldIndex].id;
+                                    setState(() => savingOrder = true);
+                                    try {
+                                      await c.perform(
+                                          () => c.reorderGroup(id, newIndex));
+                                    } finally {
+                                      if (mounted) {
+                                        setState(() => savingOrder = false);
+                                      }
+                                    }
+                                  },
+                                  itemBuilder: (_, i) => row(groups[i], i)))),
                   ])),
           actions: [
             TextButton(

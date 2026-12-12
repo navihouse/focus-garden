@@ -19,6 +19,9 @@ import 'task_drag.dart';
 import 'music_library_page.dart';
 import 'pinned_focus_view.dart';
 import 'app_background.dart';
+import 'garden_theme.dart';
+import 'glass_rail.dart';
+import 'glass_settings.dart';
 import 'hotkey_editor.dart';
 import 'domain/hotkey.dart';
 import 'data/backup.dart';
@@ -208,25 +211,19 @@ class _FocusAppState extends State<FocusApp>
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: c,
       builder: (_, child) {
-        ThemeData theme(Brightness brightness) => ThemeData(
-            useMaterial3: true,
-            brightness: brightness,
-            colorSchemeSeed: const Color(0xff476e58),
-            scaffoldBackgroundColor: brightness == Brightness.light
-                ? const Color(0xfff6f7f2)
-                : const Color(0xff141a17),
-            cardTheme:
-                const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
-            inputDecorationTheme: const InputDecorationTheme(
-                border: OutlineInputBorder(), isDense: true));
         return MaterialApp(
             title: '专注花园',
             debugShowCheckedModeBanner: false,
             locale: const Locale('zh', 'CN'),
             supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            theme: theme(Brightness.light),
-            darkTheme: theme(Brightness.dark),
+            theme: GardenTheme.light,
+            darkTheme: GardenTheme.dark,
+            builder: (context, child) => GlassEffects(
+                transparency: c.settings.cardTransparency,
+                blur: c.settings.glassBlur,
+                hasWallpaper: c.settings.backgroundPath != null,
+                child: child!),
             themeMode: c.settings.theme == 'light'
                 ? ThemeMode.light
                 : c.settings.theme == 'dark'
@@ -383,48 +380,101 @@ class _HomeState extends State<Home> {
         path: c.settings.backgroundPath,
         opacity: c.settings.backgroundOpacity,
         cardTransparency: c.settings.cardTransparency,
+        glassBlur: c.settings.glassBlur,
         child: Scaffold(
-            backgroundColor:
-                c.settings.backgroundPath == null ? null : Colors.transparent,
+            backgroundColor: Colors.transparent,
             appBar: AppBar(
-                title: Text(wide ? '专注花园  /  ${titles[page]}' : titles[page]),
+                titleSpacing: wide ? 22 : 12,
+                toolbarHeight: wide ? 72 : 58,
+                title: Row(children: [
+                  if (wide || MediaQuery.sizeOf(context).width >= 380) ...[
+                    const CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Color(0xff207766),
+                        foregroundColor: Colors.white,
+                        child: Icon(Icons.spa_outlined, size: 22)),
+                    const SizedBox(width: 9)
+                  ],
+                  Flexible(
+                      child: Text(wide ? '专注花园' : titles[page],
+                          overflow: TextOverflow.ellipsis)),
+                ]),
                 actions: [
-                  if (Platform.isWindows && page == 0)
-                    IconButton(
-                        key: const ValueKey('focus-pin'),
-                        tooltip: '专注置顶（右键调整透明度，Esc 返回）',
-                        icon: const Icon(Icons.push_pin_outlined),
-                        onPressed: () =>
-                            c.perform(() => c.setFocusPinned(true))),
-                  IconButton(
-                      tooltip: '备份与合并',
-                      onPressed: backupDialog,
-                      icon: const Icon(Icons.import_export)),
-                  IconButton(
-                      tooltip: '设置',
-                      onPressed: settingsDialog,
-                      icon: const Icon(Icons.tune)),
-                  const SizedBox(width: 12)
+                  GlassPanel(
+                      radius: 32,
+                      margin: const EdgeInsets.only(right: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (wide) ...[
+                          TextButton.icon(
+                              style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white),
+                              icon: const Icon(Icons.image_outlined, size: 17),
+                              label: const Text('查看背景'),
+                              onPressed: previewBackground),
+                          PopupMenuButton<String>(
+                              tooltip: '切换主题',
+                              initialValue: c.settings.theme,
+                              icon: Icon(Theme.of(context).brightness ==
+                                      Brightness.light
+                                  ? Icons.light_mode_outlined
+                                  : Icons.dark_mode_outlined),
+                              itemBuilder: (_) => const [
+                                    PopupMenuItem(
+                                        value: 'system', child: Text('跟随系统')),
+                                    PopupMenuItem(
+                                        value: 'light', child: Text('浅色')),
+                                    PopupMenuItem(
+                                        value: 'dark', child: Text('深色')),
+                                  ],
+                              onSelected: (theme) => c.perform(() =>
+                                  c.saveSettings(Settings.fromJson({
+                                    ...c.settings.toJson(),
+                                    'theme': theme
+                                  })))),
+                          const SizedBox(
+                              height: 19, child: VerticalDivider(width: 12)),
+                        ],
+                        if (Platform.isWindows && page == 0)
+                          IconButton(
+                              key: const ValueKey('focus-pin'),
+                              tooltip: '专注置顶（右键调整透明度，Esc 返回）',
+                              icon: const Icon(Icons.push_pin_outlined),
+                              onPressed: () =>
+                                  c.perform(() => c.setFocusPinned(true))),
+                        IconButton(
+                            tooltip: '备份与合并',
+                            onPressed: backupDialog,
+                            icon: const Icon(Icons.import_export)),
+                        IconButton(
+                            tooltip: '设置',
+                            onPressed: settingsDialog,
+                            icon: const Icon(Icons.tune)),
+                      ])),
                 ]),
             bottomNavigationBar: wide
                 ? null
-                : NavigationBar(
-                    selectedIndex: page,
-                    onDestinationSelected: (v) => setState(() => page = v),
-                    destinations: List.generate(
-                        titles.length,
-                        (i) => NavigationDestination(
-                            icon: navigationIcon(i), label: titles[i]))),
+                : GlassPanel(
+                    radius: 22,
+                    margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                    child: NavigationBar(
+                        selectedIndex: page,
+                        onDestinationSelected: (v) => setState(() => page = v),
+                        destinations: List.generate(
+                            titles.length,
+                            (i) => NavigationDestination(
+                                icon: navigationIcon(i), label: titles[i])))),
             body: Row(children: [
               if (wide)
-                NavigationRail(
-                    selectedIndex: page,
-                    labelType: NavigationRailLabelType.all,
-                    onDestinationSelected: (v) => setState(() => page = v),
-                    destinations: List.generate(
-                        titles.length,
-                        (i) => NavigationRailDestination(
-                            icon: navigationIcon(i), label: Text(titles[i])))),
+                GlassPanel(
+                    margin: const EdgeInsets.only(left: 14, bottom: 16),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: GlassRail(
+                      selectedIndex: page,
+                      titles: titles,
+                      iconBuilder: navigationIcon,
+                      onDestinationSelected: (v) => setState(() => page = v),
+                    )),
               Expanded(
                   child: Column(children: [
                 if (c.message.isNotEmpty)
@@ -444,6 +494,23 @@ class _HomeState extends State<Home> {
             ])));
   }
 
+  Future<void> previewBackground() => showDialog<void>(
+      context: context,
+      builder: (ctx) => AppBackground(
+          path: c.settings.backgroundPath,
+          opacity: c.settings.backgroundOpacity,
+          cardTransparency: c.settings.cardTransparency,
+          glassBlur: c.settings.glassBlur,
+          child: SafeArea(
+              child: Align(
+                  alignment: Alignment.topRight,
+                  child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: FilledButton.icon(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close),
+                          label: const Text('显示面板')))))));
+
   Widget navigationIcon(int index) => index == 2
       ? Badge(
           key: const ValueKey('auto-unread-badge'),
@@ -451,62 +518,113 @@ class _HomeState extends State<Home> {
           child: Icon(icons[index]))
       : Icon(icons[index]);
 
-  Widget section(String title, Widget child, {String? subtitle}) => Card(
-      child: Padding(
-          padding: const EdgeInsets.all(22),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            if (subtitle != null)
-              Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(subtitle,
-                      style: Theme.of(context).textTheme.bodySmall)),
-            const SizedBox(height: 18),
-            child
-          ])));
-  Widget timerDial(BuildContext context) => SizedBox(
-      width: 260,
-      height: 260,
-      child: Stack(alignment: Alignment.center, children: [
-        SizedBox.expand(
-            child: CircularProgressIndicator(
-                strokeWidth: 8,
-                value:
-                    (1 - c.remainingMs / math.max(1, c.durationMs)).clamp(0, 1),
-                backgroundColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-                color: c.isRest && !c.focusPinned
-                    ? Colors.teal
-                    : Theme.of(context).colorScheme.primary)),
-        Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(c.isRest ? '休息' : '专注',
-              style: Theme.of(context).textTheme.labelLarge),
-          Text(clockText(c.remainingMs),
-              style: TextStyle(
-                  fontSize: c.focusPinned ? 64 : 58,
-                  fontWeight: c.focusPinned ? FontWeight.w500 : FontWeight.w300,
-                  color: c.focusPinned ? Colors.white : null,
-                  shadows: c.focusPinned
-                      ? const [
-                          Shadow(
-                              color: Colors.black38,
-                              blurRadius: 3,
-                              offset: Offset(0, 1))
-                        ]
-                      : null,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
-          Text(c.phase == Phase.paused
-              ? '已暂停'
-              : c.phase == Phase.focus || c.isRest
-                  ? '正在计时'
-                  : '准备就绪')
+  Widget section(String title, Widget child) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 10),
+          child,
+        ],
+      );
+
+  Widget timerDial(BuildContext context, {bool compact = false}) {
+    final colors = Theme.of(context).colorScheme;
+    final pinned = c.focusPinned;
+    final progressColor = pinned
+        ? Colors.white
+        : c.isRest
+            ? colors.tertiary
+            : colors.primary;
+    final state = c.phase == Phase.paused
+        ? '已暂停'
+        : c.phase == Phase.focus || c.isRest
+            ? '正在计时'
+            : '准备就绪';
+    return RepaintBoundary(
+        child: SizedBox.square(
+      dimension: 256,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white38),
+          gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0x24ffffff),
+                Color(0x10141e2b),
+                Color(0x42101a30)
+              ]),
+          boxShadow: pinned
+              ? null
+              : const [
+                  BoxShadow(
+                      color: Color(0x30112032),
+                      blurRadius: 18,
+                      offset: Offset(3, 7)),
+                ],
+        ),
+        child: Stack(alignment: Alignment.center, children: [
+          Positioned.fill(
+              child: Padding(
+                  padding: const EdgeInsets.all(15),
+                  child: CircularProgressIndicator(
+                      strokeWidth: 6,
+                      strokeCap: StrokeCap.butt,
+                      value: (1 - c.remainingMs / math.max(1, c.durationMs))
+                          .clamp(0, 1),
+                      backgroundColor: Colors.white24,
+                      color: progressColor))),
+          FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                    c.isRest
+                        ? '休息'
+                        : pinned
+                            ? '专注'
+                            : '专注计时',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        letterSpacing: 1.3, fontSize: compact ? 22 : 16)),
+                SizedBox(
+                    width: 193,
+                    height: 78,
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(clockText(c.remainingMs),
+                            style: TextStyle(
+                                fontSize: pinned ? 64 : 60,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                letterSpacing: -1.6,
+                                height: 1.15,
+                                shadows: const [
+                                  Shadow(
+                                      blurRadius: 5,
+                                      offset: Offset(0, 2),
+                                      color: Colors.black38)
+                                ],
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ])))),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.circle, size: 7, color: progressColor),
+                  const SizedBox(width: 6),
+                  Text(state,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(fontSize: compact ? 20 : 13)),
+                ]),
+              ])),
         ]),
-      ]));
+      ),
+    ));
+  }
 
   Widget timerControls() => Wrap(
-          spacing: 12,
-          runSpacing: 12,
+          spacing: 10,
+          runSpacing: 6,
           alignment: WrapAlignment.center,
           children: [
             if (!c.active)
@@ -532,82 +650,102 @@ class _HomeState extends State<Home> {
                       : '开始短休息')),
           ]);
 
+  Widget focusTimer() {
+    Widget picker() => DropdownButtonFormField<String?>(
+          key: ValueKey('focus-task-${c.selectedTask}'),
+          initialValue: c.selectedTask,
+          isExpanded: true,
+          borderRadius: BorderRadius.circular(18),
+          decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.adjust_rounded, size: 19),
+              labelText: '本次任务'),
+          items: [
+            const DropdownMenuItem(value: null, child: Text('自由专注')),
+            ...c.tasks
+                .where((t) => t.status != 'done' || t.id == c.selectedTask)
+                .map((t) => DropdownMenuItem(
+                    value: t.id,
+                    child: Text(t.name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis)))
+          ],
+          onChanged: (v) => setState(() => c.selectedTask = v),
+        );
+    final controls = Column(mainAxisSize: MainAxisSize.min, children: [
+      ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: c.active
+              ? InputDecorator(
+                  decoration: const InputDecoration(
+                      labelText: '本次任务',
+                      prefixIcon: Icon(Icons.adjust_rounded, size: 19)),
+                  child: Text(c.currentTaskName,
+                      maxLines: 1, overflow: TextOverflow.ellipsis))
+              : picker()),
+      const SizedBox(height: 12),
+      timerControls(),
+    ]);
+    return GlassPanel(
+        key: const ValueKey('focus-glass'),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 19),
+        child: LayoutBuilder(builder: (context, box) {
+          final horizontal =
+              MediaQuery.sizeOf(context).width < 760 && box.maxWidth >= 268;
+          final dial = FittedBox(
+              fit: BoxFit.scaleDown,
+              child: timerDial(context,
+                  compact: horizontal && box.maxWidth < 465));
+          return Column(mainAxisSize: MainAxisSize.min, children: [
+            if (horizontal)
+              Row(children: [
+                Flexible(flex: 43, child: dial),
+                const SizedBox(width: 12),
+                Expanded(flex: 57, child: controls),
+              ])
+            else ...[
+              SizedBox.square(
+                  dimension: box.maxWidth < 270 ? 172 : 250, child: dial),
+              const SizedBox(height: 16),
+              controls,
+            ],
+            const SizedBox(height: 12),
+            Text('已完成 ${c.completedCycle} 个番茄 · 专注后自动休息，休息后手动专注',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall)
+          ]);
+        }));
+  }
+
   Widget focusPage() {
     final now = DateTime.now().toUtc();
     final today = beijing(now);
     final day = dayKey(today);
     final week = buildReport(c.sessions, ReportPeriod(PeriodKind.week, today));
     final todayMs = week.daily[day] ?? 0;
-    final status = c.isRest
-        ? '给自己一点休息时间'
-        : c.phase == Phase.paused
-            ? '计时已暂停'
-            : c.phase == Phase.focus
-                ? '把注意力留给眼前这一件事'
-                : '从一段安静的专注开始';
-    return taskListView(focus: true, before: [
-      Text(status, style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      const Text('离线记录 · 音乐相伴 · 每一点投入都算数'),
-      const SizedBox(height: 24),
-      Card(
-          child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(children: [
-                SizedBox(
-                    width: 420,
-                    child: c.active
-                        ? InputDecorator(
-                            decoration:
-                                const InputDecoration(labelText: '本次任务'),
-                            child: Text(c.currentTaskName,
-                                overflow: TextOverflow.ellipsis))
-                        : DropdownButtonFormField<String?>(
-                            key: ValueKey('focus-task-${c.selectedTask}'),
-                            initialValue: c.selectedTask,
-                            decoration:
-                                const InputDecoration(labelText: '本次任务'),
-                            items: [
-                              const DropdownMenuItem(
-                                  value: null, child: Text('自由专注')),
-                              ...c.tasks
-                                  .where((t) =>
-                                      t.status != 'done' ||
-                                      t.id == c.selectedTask)
-                                  .map((t) => DropdownMenuItem(
-                                      value: t.id,
-                                      child: Text(t.name,
-                                          overflow: TextOverflow.ellipsis)))
-                            ],
-                            onChanged: c.active
-                                ? null
-                                : (v) => setState(() => c.selectedTask = v))),
-                const SizedBox(height: 30),
-                timerDial(context),
-                const SizedBox(height: 28),
-                timerControls(),
-                const SizedBox(height: 18),
-                Text('已完成 ${c.completedCycle} 个番茄 · 专注后自动休息，休息后手动专注'),
-                const SizedBox(height: 20),
-                musicControls(),
-              ]))),
-      const SizedBox(height: 20),
-      Wrap(spacing: 16, runSpacing: 16, children: [
-        metric('今日专注', '${minutes(todayMs)} 分钟'),
-        metric('本周投入', '${minutes(week.milliseconds)} 分钟'),
-        metric('本周完成', '${week.completed} 个番茄')
-      ]),
-      const SizedBox(height: 24),
+    final stats = Row(children: [
+      metric('今日专注', '${minutes(todayMs)} 分钟'),
+      metric('本周投入', '${minutes(week.milliseconds)} 分钟'),
+      metric('本周完成', '${week.completed} 个番茄'),
+    ]);
+    final auto = c.automation;
+    final recent = auto == null || auto.scrapeStatus['lastRunAt'] == null
+        ? null
+        : RecentScrapePanel(service: auto, onOpenTask: _openTaskById);
+    final done = c.tasks.where((t) => t.status == 'done').length;
+    final heading = <Widget>[
       Row(children: [
         Expanded(
             child: Text('专注任务', style: Theme.of(context).textTheme.titleLarge)),
+        if (c.tasks.isNotEmpty)
+          Text('已完成 $done / ${c.tasks.length}',
+              style: Theme.of(context).textTheme.bodySmall),
         TextButton.icon(
             onPressed: () => editTask(),
             icon: const Icon(Icons.add),
             label: const Text('添加任务')),
       ]),
       if (c.tasks.isEmpty) const Text('添加任务后，可点击左侧圆环标记完成。'),
-    ], after: [
+    ];
+    final extras = <Widget>[
       if (c.android && c.permissions['liveSupported'] == true)
         Padding(
             padding: const EdgeInsets.only(top: 20),
@@ -645,26 +783,78 @@ class _HomeState extends State<Home> {
                       child: const Text('开启提醒权限'))
                 ]))),
       if (Platform.isWindows)
-        const Padding(
-            padding: EdgeInsets.only(top: 20),
-            child: Text('关闭窗口或最小化后仍在托盘运行；右键托盘图标可保存并退出。')),
-    ]);
+        Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('关闭窗口或最小化后仍在托盘运行；右键托盘图标可保存并退出。',
+                style: Theme.of(context).textTheme.bodySmall)),
+    ];
+    final timer = focusTimer();
+    return LayoutBuilder(builder: (context, box) {
+      const gap = SizedBox(height: 14);
+      if (box.maxWidth >= 740 &&
+          box.maxHeight >= 390 &&
+          MediaQuery.textScalerOf(context).scale(14) < 22) {
+        return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                  flex: 44,
+                  child: ListView(primary: false, children: [
+                    timer,
+                    gap,
+                    GlassPanel(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(children: [musicControls(), ...extras])),
+                  ])),
+              const SizedBox(width: 16),
+              Expanded(
+                  flex: 56,
+                  child: Column(children: [
+                    Flexible(
+                        child: taskListView(
+                            focus: true, before: heading, fitContent: true)),
+                    if (recent != null) ...[gap, recent],
+                    gap,
+                    GlassPanel(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 15),
+                        child: stats),
+                  ])),
+            ]));
+      }
+      return Padding(
+          padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+          child: NestedScrollView(
+            headerSliverBuilder: (_, __) => [
+              SliverList.list(children: [
+                timer,
+                gap,
+                if (recent != null) ...[recent, gap],
+              ])
+            ],
+            body: taskListView(focus: true, before: heading, after: [
+              const SizedBox(height: 12),
+              section('专注音乐', musicControls()),
+              ...extras,
+              const SizedBox(height: 14),
+              stats,
+            ]),
+          ));
+    });
   }
 
-  Widget metric(String label, String value) => SizedBox(
-      width: MediaQuery.sizeOf(context).width < 650
-          ? (MediaQuery.sizeOf(context).width - 64) / 2
-          : 205,
-      child: Card(
-          child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label),
-                    const SizedBox(height: 8),
-                    Text(value, style: Theme.of(context).textTheme.titleLarge)
-                  ]))));
+  Widget metric(String label, String value) => Expanded(
+      child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(children: [
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 4),
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(value,
+                    style: Theme.of(context).textTheme.titleMedium)),
+          ])));
+
   Widget musicControls() => Column(children: [
         DropdownButtonFormField<String>(
             key: ValueKey('playing-playlist-${c.currentPlaylist.id}'),
@@ -732,7 +922,7 @@ class _HomeState extends State<Home> {
                   onPressed: () => c.perform(() => c.music('mute')),
                   icon: Icon(c.muted ? Icons.volume_off : Icons.volume_up)),
               SizedBox(
-                  width: 125,
+                  width: 108,
                   child: Slider(
                       value: c.volume,
                       onChanged: (v) => c.perform(() => c.music('volume', v)))),
@@ -741,8 +931,8 @@ class _HomeState extends State<Home> {
   Widget taskPage() => taskListView(focus: false, before: [
         Row(children: [
           Expanded(
-              child: Text('把大目标，变成眼前的小任务',
-                  style: Theme.of(context).textTheme.titleLarge)),
+              child:
+                  Text('任务清单', style: Theme.of(context).textTheme.titleLarge)),
           TextButton.icon(
               key: const ValueKey('manage-groups'),
               onPressed: () => showGroupManager(context, c),
@@ -754,7 +944,7 @@ class _HomeState extends State<Home> {
               icon: const Icon(Icons.add),
               label: const Text('新建'))
         ]),
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
         if (c.tasks.isEmpty)
           const Padding(
               padding: EdgeInsets.all(40),
@@ -763,12 +953,15 @@ class _HomeState extends State<Home> {
   Widget taskListView(
       {required bool focus,
       required List<Widget> before,
+      bool fitContent = false,
       List<Widget> after = const []}) {
     final active = c.tasks.where((t) => t.status != 'done').toList();
     final slivers = <Widget>[SliverList.list(children: before)];
     if (c.groups.isEmpty) {
       slivers.add(SliverReorderableList(
           key: ValueKey(focus ? 'focus-task-list' : 'main-task-list'),
+          proxyDecorator: (child, index, animation) =>
+              GlassPanel(radius: 16, child: child),
           itemCount: active.length,
           onReorderItem: (oldIndex, newIndex) =>
               c.perform(() => c.reorderTask(active[oldIndex].id, newIndex)),
@@ -808,11 +1001,20 @@ class _HomeState extends State<Home> {
     }
     slivers.add(
         SliverList.list(children: [...taskGroups(focus: focus), ...after]));
-    return CustomScrollView(slivers: [
-      SliverPadding(
-          padding: const EdgeInsets.all(24),
-          sliver: SliverMainAxisGroup(slivers: slivers))
-    ]);
+    return GlassPanel(
+        key: ValueKey(focus ? 'focus-task-panel' : 'all-task-panel'),
+        margin: focus ? null : const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        child: CustomScrollView(
+            shrinkWrap: fitContent,
+            key: PageStorageKey(focus ? 'focus-tasks' : 'tasks'),
+            slivers: [
+              SliverPadding(
+                  padding: EdgeInsets.symmetric(
+                      horizontal:
+                          MediaQuery.sizeOf(context).width < 600 ? 12 : 18,
+                      vertical: 12),
+                  sliver: SliverMainAxisGroup(slivers: slivers))
+            ]));
   }
 
   Widget taskDropTarget(String groupId, Widget child,
@@ -837,7 +1039,7 @@ class _HomeState extends State<Home> {
         button: true,
         expanded: !collapsed,
         child: Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            padding: const EdgeInsets.only(top: 2, bottom: 2),
             child: InkWell(
                 key: ValueKey('group-toggle-$prefix-$id'),
                 borderRadius: BorderRadius.circular(8),
@@ -958,62 +1160,108 @@ class _HomeState extends State<Home> {
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'delete', child: Text('删除任务')),
             ]);
-    final nameText = Text(t.name,
-        style: TextStyle(
-            decoration:
-                t.status == 'done' ? TextDecoration.lineThrough : null));
-    return Padding(
+    final done = t.status == 'done';
+    final focus = page == 0;
+    final colors = Theme.of(context).colorScheme;
+    final count = records.where((s) => s.completed).length;
+    final deadline = taskDeadlineText(t);
+    final due = t.due == null && t.dueAt == null
+        ? '未设截止日期'
+        : focus && deadline.startsWith('${beijing(DateTime.now()).year}-')
+            ? '截止 ${deadline.substring(5)}'
+            : '截止 $deadline';
+    final detail = focus
+        ? '$due · $count / ${t.estimate} 番茄'
+        : [
+            '${t.category.isEmpty ? "未分类" : t.category} · ${taskStatuses[t.status]}',
+            if (t.due != null || t.dueAt != null) due,
+            '完成 $count / ${t.estimate} 个番茄 · ${minutes(records.fold(0, (n, s) => n + s.milliseconds))} 分钟',
+            if (t.subtasks.isNotEmpty)
+              '子任务 ${t.subtasks.where((s) => s.completed).length}/${t.subtasks.length} 完成',
+          ].join(MediaQuery.sizeOf(context).width < 600 ? '\n' : '  ·  ');
+    return Container(
         key: ValueKey('task-card-${t.id}'),
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Card(
-            child: ListTile(
-                leading: IconButton(
-                    key: ValueKey('complete-task-${t.id}'),
-                    tooltip: t.status == 'done' ? '恢复为待办' : '完成任务',
-                    onPressed: () =>
-                        c.perform(() => c.toggleTaskCompleted(t.id)),
-                    icon: Icon(t.status == 'done'
-                        ? Icons.check_circle_outline
-                        : Icons.radio_button_unchecked)),
-                title: Row(children: [
-                  if (group != null) ...[
-                    groupDot(group, size: 8),
-                    const SizedBox(width: 8),
-                  ],
-                  Expanded(child: nameText),
+        decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.outlineVariant))),
+        child: InkWell(
+            onTap: () => editTask(t),
+            child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: Row(children: [
+                  IconButton(
+                      key: ValueKey('complete-task-${t.id}'),
+                      tooltip: t.status == 'done' ? '恢复为待办' : '完成任务',
+                      onPressed: () =>
+                          c.perform(() => c.toggleTaskCompleted(t.id)),
+                      iconSize: 22,
+                      color: done ? colors.primary : colors.onSurfaceVariant,
+                      icon: Icon(done
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked)),
+                  Expanded(
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(children: [
+                                  if (group != null) ...[
+                                    groupDot(group, size: 8),
+                                    const SizedBox(width: 7)
+                                  ],
+                                  Expanded(
+                                      child: Text(t.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w600,
+                                                  decoration: done
+                                                      ? TextDecoration
+                                                          .lineThrough
+                                                      : null))),
+                                ]),
+                                const SizedBox(height: 3),
+                                Text(detail,
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall),
+                                if (!focus && t.notes.isNotEmpty)
+                                  Text('备注：${t.notes.replaceAll('\n', ' ')}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall),
+                              ]))),
                   IconButton(
                       key: ValueKey('task-star-${t.id}'),
-                      visualDensity: VisualDensity.compact,
+                      iconSize: 21,
                       tooltip: t.important ? '取消重要标记' : '标为重要任务',
                       isSelected: t.important,
-                      selectedIcon: Icon(Icons.star,
-                          color: Theme.of(context).colorScheme.primary),
+                      selectedIcon: Icon(Icons.star, color: colors.tertiary),
                       icon: const Icon(Icons.star_border),
                       onPressed: () =>
                           c.perform(() => c.toggleTaskImportant(t.id))),
-                ]),
-                subtitle: Text(
-                    '${t.category.isEmpty ? '未分类' : t.category} · ${taskStatuses[t.status]}\n'
-                    '完成 ${records.where((s) => s.completed).length} / ${t.estimate} 个番茄 · ${minutes(records.fold(0, (n, s) => n + s.milliseconds))} 分钟${t.due == null ? '' : '\n截止 ${taskDeadlineText(t)}'}${t.subtasks.isEmpty ? '' : '\n子任务 ${t.subtasks.where((s) => s.completed).length}/${t.subtasks.length} 完成'}${t.notes.isEmpty ? '' : '\n备注：${t.notes.replaceAll('\n', ' ')}'}',
-                    maxLines: 5,
-                    overflow: TextOverflow.ellipsis),
-                isThreeLine: true,
-                onTap: () => editTask(t),
-                trailing: crossGroupDrag
-                    ? MouseRegion(
+                  if (crossGroupDrag)
+                    MouseRegion(
                         cursor: SystemMouseCursors.grab,
                         child: TaskDragHandle(
                             key: ValueKey('task-drag-${t.id}'),
                             task: t,
                             child: menu))
-                    : dragIndex == null
-                        ? menu
-                        : MouseRegion(
-                            cursor: SystemMouseCursors.grab,
-                            child: ReorderableDragStartListener(
-                                key: ValueKey('task-drag-${t.id}'),
-                                index: dragIndex,
-                                child: menu)))));
+                  else if (dragIndex == null)
+                    menu
+                  else
+                    MouseRegion(
+                        cursor: SystemMouseCursors.grab,
+                        child: ReorderableDragStartListener(
+                            key: ValueKey('task-drag-${t.id}'),
+                            index: dragIndex,
+                            child: menu))
+                ]))));
   }
 
   Future<void> deleteTask(TaskItem task) async {
@@ -1061,6 +1309,7 @@ class _HomeState extends State<Home> {
     String? background = c.settings.backgroundPath;
     double backgroundOpacity = c.settings.backgroundOpacity;
     double cardTransparency = c.settings.cardTransparency;
+    double glassBlur = c.settings.glassBlur;
     double pinnedTransparency = c.settings.pinnedTransparency;
     HotkeyBinding musicHotkey = c.settings.musicHotkey,
         timerHotkey = c.settings.timerHotkey,
@@ -1098,6 +1347,7 @@ class _HomeState extends State<Home> {
                     content: SizedBox(
                         width: 430,
                         child: SingleChildScrollView(
+                            padding: const EdgeInsets.only(top: 9),
                             child: Form(
                                 key: form,
                                 child: Column(
@@ -1142,7 +1392,8 @@ class _HomeState extends State<Home> {
                                                 value: 'dark',
                                                 child: Text('深色'))
                                           ],
-                                          onChanged: (v) => theme = v!),
+                                          onChanged: (v) =>
+                                              update(() => theme = v!)),
                                       const SizedBox(height: 16),
                                       const Align(
                                           alignment: Alignment.centerLeft,
@@ -1207,9 +1458,17 @@ class _HomeState extends State<Home> {
                                                         stagedBackgrounds
                                                             .add(path);
                                                         if (ctx.mounted) {
-                                                          update(() =>
-                                                              background =
-                                                                  path);
+                                                          update(() {
+                                                            if (background ==
+                                                                    null &&
+                                                                c.settings
+                                                                        .backgroundPath ==
+                                                                    null) {
+                                                              backgroundOpacity =
+                                                                  1;
+                                                            }
+                                                            background = path;
+                                                          });
                                                         }
                                                       }
                                                     } catch (_) {
@@ -1258,41 +1517,20 @@ class _HomeState extends State<Home> {
                                             max: 1,
                                             onChanged: (v) => update(
                                                 () => backgroundOpacity = v)),
-                                        Text(
-                                            '卡片透明度 ${(cardTransparency * 100).round()}%'),
-                                        Slider(
-                                            key: const ValueKey(
-                                                'card-transparency'),
-                                            value: cardTransparency,
-                                            min: 0,
-                                            max: 1,
-                                            divisions: 100,
-                                            onChanged: (v) => update(
-                                                () => cardTransparency = v)),
-                                        const Text(
-                                            '0% 不透明，100% 完全透明；文字与操作按钮保持清晰。'),
-                                        SizedBox(
-                                            height: 100,
-                                            width: double.infinity,
-                                            child: ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                                child: AppBackground(
-                                                    path: background,
-                                                    opacity: backgroundOpacity,
-                                                    cardTransparency:
-                                                        cardTransparency,
-                                                    child: const Padding(
-                                                        padding:
-                                                            EdgeInsets.all(12),
-                                                        child: Card(
-                                                            key: ValueKey(
-                                                                'background-card-preview'),
-                                                            child: Center(
-                                                                child: Text(
-                                                                    '卡片透明效果预览'))))))),
                                       ],
-                                      const Text('图片保存在本机，不随任务备份传输；点击保存后生效。'),
+                                      const Text('图片仅保存在本机，不随任务备份传输。'),
+                                      const Divider(height: 24),
+                                      GlassSettings(
+                                          theme: theme,
+                                          background: background,
+                                          imageOpacity: backgroundOpacity,
+                                          transparency: cardTransparency,
+                                          blur: glassBlur,
+                                          onChanged: (transparency, blur) =>
+                                              update(() {
+                                                cardTransparency = transparency;
+                                                glassBlur = blur;
+                                              })),
                                       if (Platform.isWindows) ...[
                                         const SizedBox(height: 20),
                                         const Divider(),
@@ -1457,6 +1695,7 @@ class _HomeState extends State<Home> {
                                           backgroundPath: background,
                                           backgroundOpacity: backgroundOpacity,
                                           cardTransparency: cardTransparency,
+                                          glassBlur: glassBlur,
                                           pinnedTransparency:
                                               pinnedTransparency,
                                           musicHotkey: musicHotkey,
@@ -1654,54 +1893,60 @@ class _HistoryPageState extends State<HistoryPage> {
                     beijing(s.started).isBefore(DateTime.utc(range!.end.year,
                         range!.end.month, range!.end.day + 1)))))
         .toList();
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      TextField(
-          decoration: const InputDecoration(
-              labelText: '搜索任务或科目', prefixIcon: Icon(Icons.search)),
-          onChanged: (v) => setState(() => query = v)),
-      const SizedBox(height: 12),
-      Wrap(spacing: 10, runSpacing: 8, children: [
-        for (final e in {
-          'all': '全部',
-          'complete': '完整完成',
-          'partial': '未完成',
-          'invalid': '无效自习',
-          'excluded': '已排除'
-        }.entries)
-          ChoiceChip(
-              label: Text(e.value),
-              selected: filter == e.key,
-              onSelected: (_) => setState(() => filter = e.key)),
-        ActionChip(
-            label: Text(range == null
-                ? '选择日期'
-                : '${dateText(range!.start)}–${dateText(range!.end)}'),
-            onPressed: () async {
-              final selected = await showDateRangePicker(
-                  context: context,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime(2100),
-                  initialDateRange: range);
-              if (selected != null) setState(() => range = selected);
-            }),
-        if (range != null)
-          ActionChip(
-              label: const Text('清除日期'),
-              onPressed: () => setState(() => range = null))
-      ]),
-      const SizedBox(height: 20),
-      Text(
-          '${records.length} 条记录 · 有效专注 ${minutes(records.where((s) => s.includedInStatistics).fold(0, (n, s) => n + s.milliseconds))} 分钟'),
-      const Text('单次实际专注不足 1 分钟为无效自习，仅保留历史，不计入统计与番茄数；暂停不计时。'),
-      const SizedBox(height: 12),
-      if (records.isEmpty)
-        const Padding(
-            padding: EdgeInsets.all(40),
-            child: Text('这里还没有记录。开始一次专注，或导入另一台设备的备份。')),
-      ...records.map((s) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Card(
+    return GlassPanel(
+        margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          TextField(
+              decoration: const InputDecoration(
+                  labelText: '搜索任务或科目', prefixIcon: Icon(Icons.search)),
+              onChanged: (v) => setState(() => query = v)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 10, runSpacing: 8, children: [
+            for (final e in {
+              'all': '全部',
+              'complete': '完整完成',
+              'partial': '未完成',
+              'invalid': '无效自习',
+              'excluded': '已排除'
+            }.entries)
+              ChoiceChip(
+                  label: Text(e.value),
+                  selected: filter == e.key,
+                  onSelected: (_) => setState(() => filter = e.key)),
+            ActionChip(
+                label: Text(range == null
+                    ? '选择日期'
+                    : '${dateText(range!.start)}–${dateText(range!.end)}'),
+                onPressed: () async {
+                  final selected = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime(2100),
+                      initialDateRange: range);
+                  if (selected != null) setState(() => range = selected);
+                }),
+            if (range != null)
+              ActionChip(
+                  label: const Text('清除日期'),
+                  onPressed: () => setState(() => range = null))
+          ]),
+          const SizedBox(height: 20),
+          Text(
+              '${records.length} 条记录 · 有效专注 ${minutes(records.where((s) => s.includedInStatistics).fold(0, (n, s) => n + s.milliseconds))} 分钟'),
+          const Text('单次实际专注不足 1 分钟为无效自习，仅保留历史，不计入统计与番茄数；暂停不计时。'),
+          const SizedBox(height: 12),
+          if (records.isEmpty)
+            const Padding(
+                padding: EdgeInsets.all(40),
+                child: Text('这里还没有记录。开始一次专注，或导入另一台设备的备份。')),
+          ...records.map((s) => DecoratedBox(
+              decoration: BoxDecoration(
+                  border: Border(
+                      top: BorderSide(
+                          color:
+                              Theme.of(context).colorScheme.outlineVariant))),
               child: ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: Icon(!s.isValidFocus
                       ? Icons.timer_off_outlined
                       : s.excluded
@@ -1738,8 +1983,8 @@ class _HistoryPageState extends State<HistoryPage> {
                                 FilledButton(
                                     onPressed: () => Navigator.pop(ctx),
                                     child: const Text('关闭'))
-                              ])))))),
-    ]);
+                              ]))))),
+        ]));
   }
 }
 
@@ -1769,33 +2014,29 @@ class _ReportsPageState extends State<ReportsPage> {
       chart.update(key, (v) => v + (report.daily[dayKey(day)] ?? 0),
           ifAbsent: () => report.daily[dayKey(day)] ?? 0);
     }
-    Widget panel(String title, Widget child) => Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: Card(
-            child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title,
-                          style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 18),
-                      child
-                    ]))));
+    Widget panel(String title, Widget child) => GlassPanel(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          child
+        ]));
     Widget metric(String label, String value) => SizedBox(
         width: MediaQuery.sizeOf(context).width < 650
-            ? (MediaQuery.sizeOf(context).width - 60) / 2
-            : 175,
-        child: Card(
-            child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label),
-                      const SizedBox(height: 8),
-                      Text(value, style: Theme.of(context).textTheme.titleLarge)
-                    ]))));
+            ? (MediaQuery.sizeOf(context).width - 92) / 2
+            : 162,
+        child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label),
+              const SizedBox(height: 4),
+              FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(value,
+                      style: Theme.of(context).textTheme.titleLarge))
+            ])));
     Widget breakdown(Map<String, int> values) {
       final entries = values.entries.toList()
         ..sort((a, b) => b.value.compareTo(a.value));
@@ -1820,105 +2061,127 @@ class _ReportsPageState extends State<ReportsPage> {
               .toList());
     }
 
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Align(
-          alignment: Alignment.centerLeft,
-          child: SegmentedButton<PeriodKind>(segments: const [
-            ButtonSegment(value: PeriodKind.week, label: Text('周报')),
-            ButtonSegment(value: PeriodKind.month, label: Text('月报')),
-            ButtonSegment(value: PeriodKind.year, label: Text('年报'))
-          ], selected: {
-            kind
-          }, onSelectionChanged: (v) => setState(() => kind = v.first))),
-      const SizedBox(height: 16),
-      Row(children: [
-        IconButton(
-            tooltip: '上一周期',
-            onPressed: () => setState(() => selected = period.previous.start),
-            icon: const Icon(Icons.chevron_left)),
-        Expanded(
-            child: TextButton(
-                onPressed: () async {
-                  final date = await showDatePicker(
-                      context: context,
-                      initialDate:
-                          DateTime(selected.year, selected.month, selected.day),
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime.now());
-                  if (date != null) setState(() => selected = date);
-                },
-                child: Text(
-                    '${dateText(period.start)} – ${dateText(period.end.subtract(const Duration(days: 1)))}\n${open ? '进行中' : '完整周期'}'))),
-        IconButton(
-            tooltip: '下一周期',
-            onPressed: period.next.start.isAfter(beijing(DateTime.now()))
-                ? null
-                : () => setState(() => selected = period.next.start),
-            icon: const Icon(Icons.chevron_right)),
-        TextButton(
-            onPressed: () => setState(() => selected = beijing(DateTime.now())),
-            child: const Text('本期'))
-      ]),
-      const SizedBox(height: 16),
-      Wrap(spacing: 12, runSpacing: 12, children: [
-        metric('累计专注', '${minutes(report.milliseconds)} 分钟'),
-        metric('完整番茄', '${report.completed} 个'),
-        metric('未完成', '${report.interrupted} 次'),
-        metric(
-            '平均单次',
-            report.averageMinutes == null
-                ? '暂无数据'
-                : '${report.averageMinutes!.toStringAsFixed(1)} 分钟'),
-        metric(
-            '完成率',
-            report.completionRate == null
-                ? '暂无数据'
-                : '${(report.completionRate! * 100).toStringAsFixed(1)}%'),
-        metric('活跃天数', '${report.activeDays} 天'),
-        metric('最长连续专注', '${report.longestStreak} 天'),
-        metric(
-            '目标完成度',
-            goal == null
-                ? '未设置目标'
-                : '${(report.milliseconds / 60000 / goal * 100).toStringAsFixed(1)}%'),
-        metric(
-            '较上一完整周期',
-            open
-                ? '进行中'
-                : previous.milliseconds == 0
-                    ? '暂无基准'
-                    : '${((report.milliseconds / previous.milliseconds - 1) * 100).toStringAsFixed(1)}%'),
-      ]),
-      const SizedBox(height: 20),
-      if (kind == PeriodKind.month)
-        panel('每日专注概览', MonthlyFocusOverview(report))
-      else
-        panel(kind == PeriodKind.year ? '每月专注趋势（分钟）' : '每日专注趋势（分钟）',
-            BarChart(chart)),
-      if (kind == PeriodKind.month)
-        panel('每周投入（以周一日期标识，仅累计本月部分）', BarChart(report.weekly)),
-      if (kind == PeriodKind.year) panel('全年专注热力图', Heatmap(report)),
-      panel('科目 / 项目分布', breakdown(report.category)),
-      panel('任务投入', breakdown(report.tasks)),
-      panel(
-          '北京时间时段分布（分钟）',
-          BarChart({for (var h = 0; h < 24; h++) '$h时': report.hourly[h]},
-              compact: true)),
-      const Padding(
-          padding: EdgeInsets.only(bottom: 12),
-          child: Text('统计仅包含单次实际专注满 1 分钟且未被排除的记录。跨周期按整次专注判断有效性，暂停与休息不计入。')),
-      FocusTimeAnalysis(report),
-      panel(
-          '基于记录的观察',
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final advice in report.advice)
-              Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(advice)),
-            const Text(
-                '计时反映投入时间，不直接衡量学习效果。跨日记录按时间区间分配时长；完成数归入结束日期；平均单次按本期有投入的记录计算，只累计本期部分。')
-          ])),
-    ]);
+    return ListView(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        children: [
+          GlassPanel(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Align(
+                        alignment: Alignment.centerLeft,
+                        child: SegmentedButton<PeriodKind>(
+                            segments: const [
+                              ButtonSegment(
+                                  value: PeriodKind.week, label: Text('周报')),
+                              ButtonSegment(
+                                  value: PeriodKind.month, label: Text('月报')),
+                              ButtonSegment(
+                                  value: PeriodKind.year, label: Text('年报'))
+                            ],
+                            selected: {
+                              kind
+                            },
+                            onSelectionChanged: (v) =>
+                                setState(() => kind = v.first))),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      IconButton(
+                          tooltip: '上一周期',
+                          onPressed: () =>
+                              setState(() => selected = period.previous.start),
+                          icon: const Icon(Icons.chevron_left)),
+                      Expanded(
+                          child: TextButton(
+                              onPressed: () async {
+                                final date = await showDatePicker(
+                                    context: context,
+                                    initialDate: DateTime(selected.year,
+                                        selected.month, selected.day),
+                                    firstDate: DateTime(2000),
+                                    lastDate: DateTime.now());
+                                if (date != null) {
+                                  setState(() => selected = date);
+                                }
+                              },
+                              child: Text(
+                                  '${dateText(period.start)} – ${dateText(period.end.subtract(const Duration(days: 1)))}\n${open ? '进行中' : '完整周期'}'))),
+                      IconButton(
+                          tooltip: '下一周期',
+                          onPressed: period.next.start
+                                  .isAfter(beijing(DateTime.now()))
+                              ? null
+                              : () =>
+                                  setState(() => selected = period.next.start),
+                          icon: const Icon(Icons.chevron_right)),
+                      TextButton(
+                          onPressed: () => setState(
+                              () => selected = beijing(DateTime.now())),
+                          child: const Text('本期'))
+                    ]),
+                    const Divider(height: 24),
+                    Wrap(spacing: 10, runSpacing: 10, children: [
+                      metric('累计专注', '${minutes(report.milliseconds)} 分钟'),
+                      metric('完整番茄', '${report.completed} 个'),
+                      metric('未完成', '${report.interrupted} 次'),
+                      metric(
+                          '平均单次',
+                          report.averageMinutes == null
+                              ? '暂无数据'
+                              : '${report.averageMinutes!.toStringAsFixed(1)} 分钟'),
+                      metric(
+                          '完成率',
+                          report.completionRate == null
+                              ? '暂无数据'
+                              : '${(report.completionRate! * 100).toStringAsFixed(1)}%'),
+                      metric('活跃天数', '${report.activeDays} 天'),
+                      metric('最长连续专注', '${report.longestStreak} 天'),
+                      metric(
+                          '目标完成度',
+                          goal == null
+                              ? '未设置目标'
+                              : '${(report.milliseconds / 60000 / goal * 100).toStringAsFixed(1)}%'),
+                      metric(
+                          '较上一完整周期',
+                          open
+                              ? '进行中'
+                              : previous.milliseconds == 0
+                                  ? '暂无基准'
+                                  : '${((report.milliseconds / previous.milliseconds - 1) * 100).toStringAsFixed(1)}%'),
+                    ]),
+                  ])),
+          const SizedBox(height: 14),
+          if (kind == PeriodKind.month)
+            panel('每日专注概览', MonthlyFocusOverview(report))
+          else
+            panel(kind == PeriodKind.year ? '每月专注趋势（分钟）' : '每日专注趋势（分钟）',
+                BarChart(chart)),
+          if (kind == PeriodKind.month)
+            panel('每周投入（以周一日期标识，仅累计本月部分）', BarChart(report.weekly)),
+          if (kind == PeriodKind.year) panel('全年专注热力图', Heatmap(report)),
+          panel('科目 / 项目分布', breakdown(report.category)),
+          panel('任务投入', breakdown(report.tasks)),
+          panel(
+              '北京时间时段分布（分钟）',
+              BarChart({for (var h = 0; h < 24; h++) '$h时': report.hourly[h]},
+                  compact: true)),
+          const GlassPanel(
+              margin: EdgeInsets.only(bottom: 14),
+              padding: EdgeInsets.all(16),
+              child: Text('统计仅包含单次实际专注满 1 分钟且未被排除的记录。跨周期按整次专注判断有效性，暂停与休息不计入。')),
+          FocusTimeAnalysis(report),
+          panel(
+              '基于记录的观察',
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final advice in report.advice)
+                  Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(advice)),
+                const Text(
+                    '计时反映投入时间，不直接衡量学习效果。跨日记录按时间区间分配时长；完成数归入结束日期；平均单次按本期有投入的记录计算，只累计本期部分。')
+              ])),
+        ]);
   }
 }
 
@@ -2015,7 +2278,7 @@ class Heatmap extends StatelessWidget {
                           ? Text('${date.day}',
                               style: TextStyle(
                                   fontSize: 11,
-                                  color: value == maxMs
+                                  color: value > 0 && value >= .55 * maxMs
                                       ? colors.onPrimary
                                       : colors.onSurface))
                           : null);

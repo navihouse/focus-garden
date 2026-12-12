@@ -99,9 +99,14 @@ class _CaptureDialogState extends State<_CaptureDialog> {
         return KeyEventResult.handled;
       },
       child: AlertDialog(
+          scrollable: true,
           title: const Text('按下新的快捷键'),
-          content: Text(error ??
-              '按 Ctrl 或 Alt，加字母、数字、空格、左右方向键或 F1–F11；可同时按 Shift。\n按 Esc 取消。'),
+          content: Text(
+              error ??
+                  '按 Ctrl 或 Alt，加字母、数字、空格、左右方向键或 F1–F11；可同时按 Shift。\n按 Esc 取消。',
+              style: error == null
+                  ? null
+                  : TextStyle(color: Theme.of(context).colorScheme.error)),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
@@ -122,9 +127,14 @@ class HotkeySetting extends StatelessWidget {
       required this.onChanged});
   @override
   Widget build(BuildContext context) => ListTile(
+      dense: true,
       contentPadding: EdgeInsets.zero,
-      title: Text(title),
-      subtitle: Text(binding.label),
+      title: Text(title, style: Theme.of(context).textTheme.titleSmall),
+      subtitle: Text(binding.label,
+          style: Theme.of(context)
+              .textTheme
+              .labelLarge
+              ?.copyWith(color: Theme.of(context).colorScheme.primary)),
       trailing: OutlinedButton(
           onPressed: () async {
             try {

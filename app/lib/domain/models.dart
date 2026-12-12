@@ -325,6 +325,9 @@ class FocusSession {
 }
 
 class Settings {
+  static const defaultCardTransparency = .52;
+  static const defaultGlassBlur = 15.0;
+  static const maxGlassBlur = 30.0;
   static const defaultPinnedTransparency = .20;
   static const maxPinnedTransparency = .70;
   final int focus, shortBreak, longBreak;
@@ -332,6 +335,7 @@ class Settings {
   final String? backgroundPath;
   final double backgroundOpacity;
   final double cardTransparency;
+  final double glassBlur;
   final double pinnedTransparency;
   final HotkeyBinding musicHotkey, timerHotkey, previousHotkey, nextHotkey;
   Map<String, HotkeyBinding> get hotkeys => {
@@ -355,7 +359,8 @@ class Settings {
       this.theme = 'system',
       this.backgroundPath,
       this.backgroundOpacity = .2,
-      this.cardTransparency = .65,
+      this.cardTransparency = defaultCardTransparency,
+      this.glassBlur = defaultGlassBlur,
       this.pinnedTransparency = defaultPinnedTransparency,
       this.musicHotkey = HotkeyBinding.musicDefault,
       this.timerHotkey = HotkeyBinding.timerDefault,
@@ -370,6 +375,7 @@ class Settings {
         'backgroundPath': backgroundPath,
         'backgroundOpacity': backgroundOpacity,
         'cardTransparency': cardTransparency,
+        'glassBlur': glassBlur,
         'pinnedTransparency': pinnedTransparency,
         'musicHotkey': musicHotkey.toJson(),
         'timerHotkey': timerHotkey.toJson(),
@@ -386,9 +392,10 @@ class Settings {
       backgroundOpacity: ((j['backgroundOpacity'] as num?)?.toDouble() ?? .2)
           .clamp(.05, 1.0)
           .toDouble(),
-      cardTransparency: ((j['cardTransparency'] as num?)?.toDouble() ?? .65)
-          .clamp(0, 1)
-          .toDouble(),
+      // Settings from before the wallpaper slider used 65% transparency.
+      cardTransparency: _boundedSetting(j['cardTransparency'], 1, .65),
+      glassBlur:
+          _boundedSetting(j['glassBlur'], maxGlassBlur, defaultGlassBlur),
       pinnedTransparency: j['pinnedTransparency'] is num &&
               (j['pinnedTransparency'] as num).isFinite
           ? (j['pinnedTransparency'] as num)
@@ -404,4 +411,9 @@ class Settings {
       nextHotkey:
           HotkeyBinding.fromJson(j['nextHotkey'], HotkeyBinding.nextDefault),
       goals: Map<String, int>.from(j['goals'] as Map));
+
+  static double _boundedSetting(Object? value, double max, double fallback) =>
+      value is num && value.isFinite
+          ? value.clamp(0, max).toDouble()
+          : fallback;
 }

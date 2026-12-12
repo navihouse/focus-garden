@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,8 @@ import 'package:focus_garden/app_controller.dart';
 import 'package:focus_garden/data/store.dart';
 import 'package:focus_garden/domain/hotkey.dart';
 import 'package:focus_garden/domain/models.dart';
+import 'package:focus_garden/garden_theme.dart';
+import 'package:focus_garden/glass_settings.dart';
 import 'package:focus_garden/hotkey_editor.dart';
 import 'package:focus_garden/main.dart';
 
@@ -63,7 +66,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final c = AppController()
         ..store = LocalStore.testing(NativeDatabase.memory())
-        ..settings = const Settings(backgroundPath: 'missing.png');
+        ..settings = const Settings(
+            backgroundPath: 'missing.png', cardTransparency: .65);
       addTearDown(c.store.close);
       addTearDown(c.dispose);
       await tester.pumpWidget(
@@ -96,6 +100,137 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('glass preview has room for enlarged system text',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+        child: Scaffold(
+            body: SingleChildScrollView(
+                child: GlassSettings(
+          theme: 'dark',
+          background: null,
+          imageOpacity: 1,
+          transparency: .52,
+          blur: 15,
+          onChanged: (_, __) {},
+        ))),
+      ),
+    ));
+    expect(find.text('玻璃效果预览'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  test('older and malformed glass settings stay within slider limits', () {
+    final legacy = const Settings(cardTransparency: .71).toJson()
+      ..remove('glassBlur');
+    expect(Settings.fromJson(legacy).glassBlur, 15);
+    expect(Settings.fromJson(legacy).cardTransparency, .71);
+    for (final (input, expected) in [
+      (-2, 0.0),
+      (0, 0.0),
+      (25, 25.0),
+      (80, 30.0),
+      (double.nan, 15.0),
+      ('invalid', 15.0),
+      (null, 15.0)
+    ]) {
+      expect(Settings.fromJson({...legacy, 'glassBlur': input}).glassBlur,
+          expected);
+    }
+    expect(
+        Settings.fromJson({...legacy, 'cardTransparency': -1}).cardTransparency,
+        0);
+    expect(
+        Settings.fromJson({...legacy, 'cardTransparency': 4}).cardTransparency,
+        1);
+  });
+
+  testWidgets(
+      'default landscape previews glass, resets, cancels and persists both controls',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController()
+      ..store = LocalStore.testing(NativeDatabase.memory())
+      ..settings = const Settings(
+          glassBlur: 9, cardTransparency: .67, pinnedTransparency: .31);
+    addTearDown(c.store.close);
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(
+        theme: GardenTheme.dark,
+        home:
+            ListenableBuilder(listenable: c, builder: (_, child) => Home(c))));
+    final blur = find.byKey(const ValueKey('glass-blur'));
+    final transparency = find.byKey(const ValueKey('card-transparency'));
+    final reset = find.byKey(const ValueKey('reset-glass'));
+    BackdropFilter filter(String key) => tester.widget<BackdropFilter>(find
+        .descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(BackdropFilter))
+        .first);
+    double previewAlpha() {
+      final decoration =
+          (filter('background-card-preview').child as DecoratedBox).decoration
+              as BoxDecoration;
+      return decoration.gradient!.colors[1].a;
+    }
+
+    Future<void> change(Finder slider, double value) async {
+      await tester.ensureVisible(slider);
+      tester.widget<Slider>(slider).onChanged!(value);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open() async {
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(blur);
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    expect(tester.widget<Slider>(blur).value, 9);
+    expect(tester.widget<Slider>(transparency).value, .67);
+    await change(blur, 0);
+    expect(find.text('磨砂强度 关闭'), findsOneWidget);
+    expect(filter('background-card-preview').enabled, isFalse);
+    await change(blur, 30);
+    expect(filter('background-card-preview').enabled, isTrue);
+    final initialAlpha = previewAlpha();
+    await change(transparency, 1);
+    expect(previewAlpha(), lessThan(initialAlpha));
+    await change(transparency, 0);
+    expect(previewAlpha(), 1);
+    expect(filter('background-card-preview').enabled, isFalse);
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(blur).value, 15);
+    expect(tester.widget<Slider>(transparency).value, .52);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(c.settings.glassBlur, 9);
+    expect(c.settings.cardTransparency, .67);
+    await open();
+    await change(blur, 23);
+    await change(transparency, .74);
+    final expected =
+        ui.ImageFilter.blur(sigmaX: 23, sigmaY: 23, tileMode: TileMode.clamp);
+    expect(filter('background-card-preview').filter, expected);
+    expect(c.settings.glassBlur, 9);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    final saved = Settings.fromJson(asJson(await c.store.get('settings')));
+    expect(saved.glassBlur, 23);
+    expect(saved.cardTransparency, .74);
+    expect(saved.pinnedTransparency, .31);
+    expect(filter('focus-glass').filter, expected);
+    expect(tester.takeException(), isNull);
+  });
+
   test('legacy settings default; custom keys and transparency round trip', () {
     final old = const Settings().toJson()
       ..remove('musicHotkey')

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'app_background.dart';
 import 'domain/models.dart';
 
 class TaskDragHandle extends StatelessWidget {
@@ -40,7 +41,7 @@ class GroupHeaderDropTarget extends StatelessWidget {
       onAcceptWithDetails: (details) => onAccept(details.data.id),
       builder: (context, candidates, rejected) => DecoratedBox(
           decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(16),
               color: candidates.isEmpty
                   ? null
                   : Theme.of(context)
@@ -108,15 +109,16 @@ class _ItemDragHandleState<T extends Object> extends State<_ItemDragHandle<T>>
       },
       feedback: Transform.translate(
           offset: const Offset(12, 12),
-          child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                  width: 260,
-                  child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(widget.label,
-                          maxLines: 2, overflow: TextOverflow.ellipsis))))),
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 260),
+              child: GlassPanel(
+                  radius: 18,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Text(widget.label,
+                      style: Theme.of(context).textTheme.titleSmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis)))),
       childWhenDragging: Opacity(opacity: .35, child: widget.child),
       child: widget.child,
     );
@@ -166,7 +168,7 @@ class _TaskDropTargetState extends State<TaskDropTarget> {
               decoration: BoxDecoration(
                   color: hovering ? color.withValues(alpha: .10) : null,
                   borderRadius:
-                      widget.taskId == null ? BorderRadius.circular(8) : null,
+                      widget.taskId == null ? BorderRadius.circular(16) : null,
                   border: widget.taskId == null
                       ? Border.fromBorderSide(border)
                       : Border(

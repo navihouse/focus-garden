@@ -72,6 +72,7 @@ class _NotesEditorState extends State<NotesEditor> {
     final route = DialogRoute<String>(
         context: context,
         builder: (ctx) => AlertDialog(
+                scrollable: true,
                 title: const Text('修改链接显示名称'),
                 content: Form(
                     key: form,
@@ -82,6 +83,7 @@ class _NotesEditorState extends State<NotesEditor> {
                         maxLength: 200,
                         decoration: const InputDecoration(
                             labelText: '显示名称',
+                            helperMaxLines: 3,
                             helperText: '只修改备注中的名称，不修改文件或打开地址。'),
                         validator: (v) => v == null ||
                                 v.trim().isEmpty ||
@@ -134,50 +136,58 @@ class _NotesEditorState extends State<NotesEditor> {
                     child: Form(
                         key: form,
                         child: SingleChildScrollView(
+                            padding: const EdgeInsets.only(top: 8),
                             child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                              TextFormField(
-                                  key: const ValueKey('link-path'),
-                                  controller: path,
-                                  maxLines: 3,
-                                  keyboardType: web ? TextInputType.url : null,
-                                  decoration: InputDecoration(
-                                      labelText: web ? '网页地址' : '文件地址',
-                                      hintText:
-                                          web ? 'https://example.com' : null),
-                                  validator: (v) => normalize(v ?? '') == null
-                                      ? (web
-                                          ? '填写完整的 HTTP 或 HTTPS 地址'
-                                          : '填写完整的本地文件地址')
-                                      : null),
-                              if (!web)
-                                TextButton.icon(
-                                    onPressed: () async {
-                                      final files =
-                                          await FilePicker.platform.pickFiles();
-                                      final file = files?.files.single;
-                                      if (file?.path != null && ctx.mounted) {
-                                        path.text = file!.path!;
-                                        cachedSource = file.path;
-                                        if (label.text.isEmpty) {
-                                          label.text = file.name;
-                                        }
-                                      }
-                                    },
-                                    icon: const Icon(Icons.folder_open),
-                                    label: const Text('选择本地文件')),
-                              TextFormField(
-                                  key: const ValueKey('link-label'),
-                                  controller: label,
-                                  maxLength: 200,
-                                  decoration: const InputDecoration(
-                                      labelText: '显示名称（可选）'),
-                                  validator: (v) =>
-                                      (v?.trim().length ?? 0) > 200
-                                          ? '最多 200 字'
-                                          : null),
-                            ])))),
+                                  TextFormField(
+                                      key: const ValueKey('link-path'),
+                                      controller: path,
+                                      maxLines: 3,
+                                      keyboardType:
+                                          web ? TextInputType.url : null,
+                                      decoration: InputDecoration(
+                                          labelText: web ? '网页地址' : '文件地址',
+                                          hintText: web
+                                              ? 'https://example.com'
+                                              : null),
+                                      validator: (v) =>
+                                          normalize(v ?? '') == null
+                                              ? (web
+                                                  ? '填写完整的 HTTP 或 HTTPS 地址'
+                                                  : '填写完整的本地文件地址')
+                                              : null),
+                                  if (!web)
+                                    TextButton.icon(
+                                        onPressed: () async {
+                                          final files = await FilePicker
+                                              .platform
+                                              .pickFiles();
+                                          final file = files?.files.single;
+                                          if (file?.path != null &&
+                                              ctx.mounted) {
+                                            path.text = file!.path!;
+                                            cachedSource = file.path;
+                                            if (label.text.isEmpty) {
+                                              label.text = file.name;
+                                            }
+                                          }
+                                        },
+                                        icon: const Icon(Icons.folder_open),
+                                        label: const Text('选择本地文件'))
+                                  else
+                                    const SizedBox(height: 12),
+                                  TextFormField(
+                                      key: const ValueKey('link-label'),
+                                      controller: label,
+                                      maxLength: 200,
+                                      decoration: const InputDecoration(
+                                          labelText: '显示名称（可选）'),
+                                      validator: (v) =>
+                                          (v?.trim().length ?? 0) > 200
+                                              ? '最多 200 字'
+                                              : null),
+                                ])))),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(ctx),
@@ -249,7 +259,7 @@ class _NotesEditorState extends State<NotesEditor> {
                 child: TextFormField(
                     key: const ValueKey('task-notes'),
                     controller: widget.controller,
-                    minLines: 4,
+                    minLines: 3,
                     maxLines: 8,
                     maxLength: 10000,
                     contextMenuBuilder: (ctx, state) {
@@ -283,23 +293,24 @@ class _NotesEditorState extends State<NotesEditor> {
                         : widget.controller.links.length > 200
                             ? '备注最多 200 个链接'
                             : null))),
-        Wrap(spacing: 8, children: [
+        Wrap(spacing: 6, runSpacing: 4, children: [
           TextButton.icon(
               key: const ValueKey('add-note-link'),
               onPressed: addLink,
-              icon: const Icon(Icons.add_link),
+              icon: const Icon(Icons.attach_file, size: 18),
               label: const Text('添加本地文件链接')),
           TextButton.icon(
               key: const ValueKey('add-note-web-link'),
               onPressed: () => addLink(web: true),
-              icon: const Icon(Icons.link),
+              icon: const Icon(Icons.link, size: 18),
               label: const Text('添加网页链接')),
         ]),
         Text(
             Platform.isWindows
                 ? 'Ctrl + 单击打开链接；右键可修改显示名称。编辑后请保存任务。'
                 : '长按链接可打开或修改显示名称。文件仅在本机保存，不随备份传输。',
-            style: Theme.of(context).textTheme.bodySmall),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
         if (error != null)
           Text(error!,
               key: const ValueKey('note-link-error'),

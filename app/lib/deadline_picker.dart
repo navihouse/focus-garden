@@ -65,6 +65,9 @@ class _DeadlineTimeDialogState extends State<DeadlineTimeDialog> {
               key: ValueKey('deadline-$name'),
               controller: controller,
               enabled: !allDay,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()]),
               autofocus: name == 'hour' && !allDay,
               keyboardType: TextInputType.number,
               textInputAction:
@@ -97,23 +100,28 @@ class _DeadlineTimeDialogState extends State<DeadlineTimeDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(dayKey(widget.date),
-                              style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: 8),
-                          const Text('截止时间（北京时间 · 24 小时制）'),
-                          const SizedBox(height: 18),
+                              style: Theme.of(context).textTheme.titleLarge),
+                          const SizedBox(height: 4),
+                          Text('截止时间（北京时间 · 24 小时制）',
+                              style: Theme.of(context).textTheme.bodyMedium),
+                          const SizedBox(height: 16),
                           Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 field('hour', hour, 23),
-                                const Padding(
-                                    padding: EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 12),
-                                    child: Text(':')),
+                                Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 10),
+                                    child: Text(':',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleLarge)),
                                 field('minute', minute, 59)
                               ]),
                           CheckboxListTile(
                               key: const ValueKey('deadline-all-day'),
                               contentPadding: EdgeInsets.zero,
+                              dense: true,
                               title: const Text('全天'),
                               subtitle: const Text('只设置日期，无需选择截止时间'),
                               value: allDay,

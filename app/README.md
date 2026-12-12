@@ -1,15 +1,23 @@
-# 专注花园 1.17.0 使用说明
+# 专注花园 2.0 使用说明
 
 Windows 与 Android 离线番茄钟，无需登录。任务、音乐及记录保存在设备本地。
 
-首次使用可从下方“开始专注”做起。各版本的功能变化与备份兼容说明见 [项目更新历史](https://github.com/navihouse/focus-garden/blob/v1.17.0/README.md#更新历史)。
+首次使用可从下方“开始专注”做起。桌面宽屏下，左侧是计时和音乐，右侧是任务、最近采集和专注统计。窄屏下向上滑动可以查看后续内容。点击任务名可以编辑任务，点击左侧圆环标记完成，点击星标切换重要状态。
 
 ## 安装与升级
 
-Windows 和 Android 的正式包均为 1.17.0（构建号 25）。[前往 GitHub 下载](https://github.com/navihouse/focus-garden/releases/tag/v1.17.0)
+从 [专注花园 2.0.0 发布页](https://github.com/navihouse/focus-garden/releases/tag/v2.0.0) 下载适合设备的版本（构建号 28）。升级前可通过“备份与合并”导出任务和专注记录。
 
-- **Windows** 下载 `FocusGarden-1.17.0-Windows-x64.zip`，完整解压后打开 `focus_garden.exe`，保留 DLL 与 `data` 文件夹。升级前在旧版托盘右键选择“保存并退出”，再从新目录启动。首次运行会添加开始菜单入口，按 Win 键搜索 FocusGarden 或“专注花园”即可打开。
-- **Android** 在手机上打开 `FocusGarden-1.17.0-Android.apk`。已有官方版本时，按系统提示选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
+- **Windows 10 / 11，64 位** 将 [Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-Windows-x64.zip) 完整解压，保留 DLL 与 `data` 文件夹。若旧版正在运行，在托盘图标上右键选择“保存并退出”，再从新目录启动 `focus_garden.exe`。
+- **Android 8.0 及以上** 在手机上打开 [Android APK](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-Android.apk)，按系统提示安装。已有官方版本时选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
+
+如需自行构建，可下载 [源码包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-source.zip)。下载后可用 [SHA-256 清单](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-SHA256SUMS.txt) 核对文件。
+
+## 切换页面
+
+在桌面宽屏上，鼠标移入左侧菜单就会出现玻璃高亮框。无需按键，小框会跟随鼠标上下滑动，也能停在两个选项之间。移出侧栏后小框淡出。
+
+悬停时当前页面保持不变。点击菜单项，或按住左键拖到目标项后松开，即可切换页面。拖动时按 Esc 或移到侧栏外松手可取消。窄屏下点按底部导航栏切换页面。
 
 ## Windows 置顶计时小窗
 
@@ -97,7 +105,7 @@ Android 不执行 Python，但支持今日开始和导入 `todos.json`，也可�
 
 ### 最近一次采集
 
-在 AUTO → 学习平台采集中点击「最近一次采集」，可按新增、更新、保留、忽略过期查看任务名称、课程、来源和截止时间。点击仍在本机的任务可以打开详情。旧记录和部分自选脚本只提供数量，页面会注明。
+有采集记录后，在专注页或 AUTO → 学习平台采集中点击“查看详情”，可按新增、更新、保留、忽略过期查看任务名称、课程、来源和截止时间。点击仍在本机的任务可以打开详情。旧记录和部分自选脚本只提供数量，页面会注明。
 
 ### 过期任务规则
 
@@ -140,16 +148,17 @@ Android 不执行 Python，但支持今日开始和导入 `todos.json`，也可�
 
 每条备注最多 10000 字、200 个链接。Windows 引用原文件；Android 本地副本会随卸载或清除应用数据删除。更换设备需自行准备文件并重新添加正确地址，网页链接可随备份带到另一台设备。
 
-## 背景与透明卡片
+## 玻璃效果与自定义背景
 
-设置中选择静态 JPG / JPEG / PNG / WebP，限制 20 MB。导入时缩小至最长边 2560 像素，保存为应用自己的 PNG；删除原图不影响背景。
+打开右上角“设置”，向下滚动到“玻璃效果”。无论用默认山景还是自己的图片，都可以拖动滑块查看预览。
 
-选择图片后有两项独立设置：
+- **磨砂强度**可调至 0–30 px。0 关闭模糊，数值越大，玻璃背后的细节越柔和。
+- **卡片透明度**为 0% 时底色完全不透明，此时看不到磨砂。调到 100% 时去掉底色，保留白字下方的暗色衬底。
+- **恢复默认**将磨砂强度和卡片透明度调回 15 px 和 52%。图片可见度及 Windows 置顶小窗透明度保持原值。
 
-- **图片可见度**：调节图片与主题底色的混合程度。
-- **卡片透明度**：默认 65%，0% 不透明、100% 完全透明。仅改变卡片底色，文字、图表与操作控件不会整体变淡。
+点“保存”后，六个页面同时应用新设置。点“取消”会放弃本次调整。升级会保留原先保存的卡片透明度。
 
-设置内提供即时效果预览，保存后应用于专注、任务、音乐库、历史和报告。取消保留原样，移除图片并保存恢复普通不透明卡片。深浅主题均支持。图片与透明度仅保存本机，不进入备份或仓库。
+可选择 20 MB 以内的静态 JPG、JPEG、PNG 或 WebP。应用将图片最长边限制在 2560 像素以内，保存为本机 PNG 副本。删除原图不影响背景。首次选择时图片可见度为 100%，可单独调节。移除图片并保存后恢复默认山景，玻璃设置保持不变。桌面宽屏可点击顶部“查看背景”查看壁纸，点击“显示面板”返回。图片和设置仅保存在本机。
 
 ## Windows 自定义全局快捷键
 
@@ -218,7 +227,7 @@ ColorOS 16 / 荣耀 400 MagicOS 10 仍需用户真机验收，旧系统继续使
 
 ## 开发
 
-Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。详见 [构建说明](https://github.com/navihouse/focus-garden/blob/v1.17.0/app/scripts/README.md)。
+Flutter 3.47.7、SQLite / Drift、Windows media_kit 与原生集成、Android Kotlin / Media3。构建步骤见源码包中的 `app/scripts/README.md`。
 
 ```powershell
 cd 'D:\Pomodoro Technique\app'

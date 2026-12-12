@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:focus_garden/main.dart';
+import 'package:focus_garden/garden_theme.dart';
 import 'package:focus_garden/app_controller.dart';
 import 'package:focus_garden/data/store.dart';
 import 'package:focus_garden/domain/models.dart';
@@ -74,18 +75,17 @@ void main() {
         });
       }
 
+      final theme =
+          variant.$2 == Brightness.light ? GardenTheme.light : GardenTheme.dark;
       await tester.pumpWidget(RepaintBoundary(
           key: boundary,
           child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              theme: ThemeData(
-                  useMaterial3: true,
-                  brightness: variant.$2,
-                  colorSchemeSeed: const Color(0xff476e58),
-                  fontFamily: capture ? 'Preview Chinese' : null,
-                  scaffoldBackgroundColor: variant.$2 == Brightness.light
-                      ? const Color(0xfff6f7f2)
-                      : const Color(0xff141a17)),
+              theme: capture
+                  ? theme.copyWith(
+                      textTheme:
+                          theme.textTheme.apply(fontFamily: 'Preview Chinese'))
+                  : theme,
               locale: const Locale('zh', 'CN'),
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
               supportedLocales: const [Locale('zh', 'CN')],

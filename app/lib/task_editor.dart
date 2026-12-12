@@ -156,11 +156,89 @@ class _TaskEditorState extends State<TaskEditor> {
     }
   }
 
+  Widget estimateAndStatus() => LayoutBuilder(builder: (context, bounds) {
+        const gap = 12.0;
+        final half = (bounds.maxWidth - gap) / 2;
+        final width = half >= 9.5 * MediaQuery.textScalerOf(context).scale(16)
+            ? half
+            : bounds.maxWidth;
+        return Wrap(spacing: gap, runSpacing: gap, children: [
+          SizedBox(
+              width: width,
+              child: TextFormField(
+                  key: const ValueKey('task-estimate'),
+                  controller: estimate,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  decoration: const InputDecoration(labelText: '预计番茄数'),
+                  validator: (v) {
+                    final n = int.tryParse(v ?? '') ?? 0;
+                    return n < 1 || n > 999 ? '填写 1–999' : null;
+                  })),
+          SizedBox(
+              width: width,
+              child: DropdownButtonFormField<String>(
+                  key: const ValueKey('task-status'),
+                  initialValue: status,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(18),
+                  decoration: const InputDecoration(labelText: '状态'),
+                  items: const [
+                    DropdownMenuItem(value: 'todo', child: Text('待办')),
+                    DropdownMenuItem(value: 'doing', child: Text('进行中')),
+                    DropdownMenuItem(value: 'done', child: Text('已完成')),
+                  ],
+                  onChanged: (v) => setState(() => status = v!))),
+        ]);
+      });
+
+  Widget deadlineField() => InputDecorator(
+      key: const ValueKey('task-deadline'),
+      decoration: const InputDecoration(labelText: '截止日期和时间'),
+      child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(due == null
+                ? '未设置'
+                : '${dayKey(due!)} · ${dueTime == null ? '全天' : dueTime!.format(context)}'),
+            Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+              TextButton(
+                  key: const ValueKey('task-deadline-edit'),
+                  onPressed: () async {
+                    final picked = await pickTaskDeadline(context,
+                        date: due, time: dueTime);
+                    if (picked != null && mounted) {
+                      setState(() {
+                        due = picked.date;
+                        dueTime = picked.time;
+                      });
+                    }
+                  },
+                  child: const Text('选择日期和时间')),
+              IconButton(
+                  tooltip: '清除截止日期',
+                  onPressed: due == null
+                      ? null
+                      : () => setState(() {
+                            due = null;
+                            dueTime = null;
+                          }),
+                  icon: const Icon(Icons.clear)),
+            ]),
+          ]));
+
   @override
   Widget build(BuildContext context) => Form(
       key: form,
       child: AlertDialog(
         insetPadding: const EdgeInsets.all(16),
+        titlePadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         title: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,12 +250,12 @@ class _TaskEditorState extends State<TaskEditor> {
                   tooltip: important ? '取消重要标记' : '标为重要任务',
                   isSelected: important,
                   selectedIcon: Icon(Icons.star,
-                      color: Theme.of(context).colorScheme.primary),
+                      color: Theme.of(context).colorScheme.tertiary),
                   icon: const Icon(Icons.star_border),
                   onPressed: () => setState(() => important = !important),
                 ),
               ]),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               // Keep the editable task identity outside the scrolling detail body.
               // Space above the outline also protects its floating label from clipping.
               TextFormField(
@@ -198,7 +276,6 @@ class _TaskEditorState extends State<TaskEditor> {
                       labelText: '任务名称',
                       floatingLabelBehavior: FloatingLabelBehavior.always,
                       alignLabelWithHint: true,
-                      border: OutlineInputBorder(),
                       contentPadding:
                           EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
                   validator: (v) => v!.trim().isEmpty
@@ -220,6 +297,7 @@ class _TaskEditorState extends State<TaskEditor> {
                           key: const ValueKey('task-group'),
                           initialValue: groupId,
                           isExpanded: true,
+                          borderRadius: BorderRadius.circular(18),
                           decoration: InputDecoration(
                               labelText: '任务分组',
                               helperText: widget.groups.isEmpty
@@ -241,7 +319,7 @@ class _TaskEditorState extends State<TaskEditor> {
                                   ])),
                           ],
                           onChanged: (v) => setState(() => groupId = v ?? '')),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       Text(
                           '子任务 · ${subtasks.where((s) => s.completed).length}/${subtasks.length} 完成',
                           style: Theme.of(context).textTheme.titleSmall),
@@ -256,7 +334,7 @@ class _TaskEditorState extends State<TaskEditor> {
                       const SizedBox(height: 6),
                       SizedBox(
                         height:
-                            (subtasks.length * 64.0).clamp(0, 320).toDouble(),
+                            (subtasks.length * 56.0).clamp(0, 280).toDouble(),
                         child: ReorderableListView.builder(
                           key: const ValueKey('subtask-list'),
                           buildDefaultDragHandles: false,
@@ -272,6 +350,7 @@ class _TaskEditorState extends State<TaskEditor> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Checkbox(
+                                      shape: const CircleBorder(),
                                       value: entry.$2.completed,
                                       semanticLabel:
                                           '完成子任务 ${entry.$2.name.text}',
@@ -347,13 +426,13 @@ class _TaskEditorState extends State<TaskEditor> {
                                     validator: (v) => (v?.length ?? 0) > 200
                                         ? '最多 200 字'
                                         : null)),
-                            IconButton(
+                            IconButton.filledTonal(
                                 tooltip: '添加子任务',
                                 onPressed:
                                     subtasks.length < 200 ? addStep : null,
                                 icon: const Icon(Icons.add)),
                           ]),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 14),
                       NotesEditor(controller: notes),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -363,65 +442,9 @@ class _TaskEditorState extends State<TaskEditor> {
                           validator: (v) =>
                               (v?.length ?? 0) > 100 ? '最多 100 字' : null),
                       const SizedBox(height: 12),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                          key: const ValueKey('task-estimate'),
-                          controller: estimate,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(3),
-                          ],
-                          decoration: const InputDecoration(labelText: '预计番茄数'),
-                          validator: (v) {
-                            final n = int.tryParse(v ?? '') ?? 0;
-                            return n < 1 || n > 999 ? '填写 1–999' : null;
-                          }),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                          key: const ValueKey('task-status'),
-                          initialValue: status,
-                          decoration: const InputDecoration(labelText: '状态'),
-                          items: const [
-                            DropdownMenuItem(value: 'todo', child: Text('待办')),
-                            DropdownMenuItem(
-                                value: 'doing', child: Text('进行中')),
-                            DropdownMenuItem(value: 'done', child: Text('已完成')),
-                          ],
-                          onChanged: (v) => setState(() => status = v!)),
-                      const SizedBox(height: 8),
-                      InputDecorator(
-                          key: const ValueKey('task-deadline'),
-                          decoration:
-                              const InputDecoration(labelText: '截止日期和时间'),
-                          child: Row(children: [
-                            Expanded(
-                                child: Text(due == null
-                                    ? '未设置'
-                                    : '${dayKey(due!)} · ${dueTime == null ? '全天' : dueTime!.format(context)}')),
-                            TextButton(
-                                key: const ValueKey('task-deadline-edit'),
-                                onPressed: () async {
-                                  final picked = await pickTaskDeadline(context,
-                                      date: due, time: dueTime);
-                                  if (picked != null && mounted) {
-                                    setState(() {
-                                      due = picked.date;
-                                      dueTime = picked.time;
-                                    });
-                                  }
-                                },
-                                child: const Text('选择日期和时间')),
-                            IconButton(
-                                tooltip: '清除截止日期',
-                                onPressed: due == null
-                                    ? null
-                                    : () => setState(() {
-                                          due = null;
-                                          dueTime = null;
-                                        }),
-                                icon: const Icon(Icons.clear)),
-                          ])),
+                      estimateAndStatus(),
+                      const SizedBox(height: 14),
+                      deadlineField(),
                     ]))),
         actions: [
           TextButton(

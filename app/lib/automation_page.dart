@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'app_background.dart';
 import 'app_controller.dart';
 import 'automation_controller.dart';
 import 'domain/automation.dart';
@@ -136,14 +137,7 @@ class _AutomationPageState extends State<AutomationPage> {
         })));
   }
 
-  Widget panel(List<Widget> children) => Card(
-      child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: children)));
-
-  Widget morningSettings(AutomationController service) => panel([
+  List<Widget> morningSettings(AutomationController service) => [
         SwitchListTile(
             key: const ValueKey('auto-morning-enabled'),
             contentPadding: EdgeInsets.zero,
@@ -165,7 +159,7 @@ class _AutomationPageState extends State<AutomationPage> {
                   icon: const Icon(Icons.schedule),
                   label: Text(
                       '发送时间 ${minuteLabel(service.settings.morningMinute)}')),
-              FilledButton.tonal(
+              FilledButton(
                   key: const ValueKey('auto-send-morning'),
                   onPressed:
                       busy ? null : () => execute(service.generateMorning),
@@ -177,36 +171,38 @@ class _AutomationPageState extends State<AutomationPage> {
             : '下次发送 ${_stamp(service.nextMorning!)}'),
         const SizedBox(height: 6),
         const Text('开启后，每天首次打开会展开详情。早于发送时间时先展示预览。正式摘要每天一封，重开后可补发当天的摘要。'),
-      ]);
+      ];
 
   Future<void> openMessage(MorningMessage message) =>
       execute(() => showMorningDetails(context, widget.controller, message,
           onOpenTask: widget.onOpenTask,
           onPresented: () => auto!.markRead(message.day)));
 
-  List<Widget> morningCards(AutomationController service) => [
-        morningSettings(service),
-        const SizedBox(height: 18),
+  List<Widget> inbox(AutomationController service) => [
         Text('今日开始收件箱', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
-        if (service.messages.isEmpty)
-          panel([
-            const Text('还没有摘要。可设置发送时间，也可点击“生成今日开始”。'),
-          ]),
-        for (final message in service.messages)
-          Card(
-              child: ListTile(
+        if (service.messages.isEmpty) const Text('还没有摘要。可设置发送时间，也可点击“生成今日开始”。'),
+        for (final (index, message) in service.messages.indexed) ...[
+          if (index != 0) const Divider(height: 1),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            horizontalTitleGap: 10,
+            minLeadingWidth: 24,
             key: ValueKey('auto-message-${message.day}'),
             leading: Badge(
                 isLabelVisible: message.unread,
-                child: const Icon(Icons.wb_sunny_outlined)),
+                child: Icon(Icons.wb_sunny_outlined,
+                    color: message.unread
+                        ? Theme.of(context).colorScheme.primary
+                        : null)),
             title: Text('今日开始 · ${message.day}'),
             subtitle: Text(
                 '今日截止 ${message.dueToday.length} · 昨日完成 ${message.completedYesterday.length} · 昨日未完成 ${message.unfinishedYesterday.length}'),
-            isThreeLine: true,
             onTap: busy ? null : () => openMessage(message),
-            trailing: Text(message.unread ? '未读' : '已读'),
-          )),
+            trailing: Text(message.unread ? '未读' : '已读',
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ],
       ];
 
   Future<void> importJson() async {
@@ -488,7 +484,301 @@ class _AutomationPageState extends State<AutomationPage> {
     }
   }
 
-  Future<void> showRecentScrape(AutomationController service) async {
+  List<Widget> scraperSettings(AutomationController service) => [
+        Text('学习平台任务采集', style: Theme.of(context).textTheme.titleLarge),
+        if (service.supportsScraper) ...[
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              key: const ValueKey('auto-scraper-enabled'),
+              title: const Text('每日自动采集'),
+              subtitle: const Text('学习通和中国大学MOOC的作业、考试、测验将保存为任务。'),
+              value: service.settings.scraperEnabled,
+              onChanged: busy || service.scraping
+                  ? null
+                  : (value) => execute(() => service.saveSettings(
+                      service.settings.copyWith({'scraperEnabled': value})))),
+          Wrap(spacing: 10, runSpacing: 8, children: [
+            OutlinedButton.icon(
+                key: const ValueKey('auto-scraper-time'),
+                icon: const Icon(Icons.schedule),
+                onPressed:
+                    busy || service.scraping ? null : () => chooseTime(false),
+                label: Text(
+                    '采集时间 ${minuteLabel(service.settings.scraperMinute)}')),
+            OutlinedButton(
+                key: const ValueKey('auto-configure-scraper'),
+                onPressed: busy || service.scraping
+                    ? null
+                    : () => configureScraper(service),
+                child: const Text('配置采集')),
+            if (service.settings.mooc && service.settings.moocEdge)
+              OutlinedButton.icon(
+                  icon: const Icon(Icons.login),
+                  onPressed: busy || service.scraping
+                      ? null
+                      : () => execute(() => openMoocLogin(service.directory)),
+                  label: const Text('登录中国大学MOOC')),
+            FilledButton(
+                key: const ValueKey('auto-run-scraper'),
+                onPressed: busy || service.scraping
+                    ? null
+                    : () => execute(service.runScraper),
+                child: const Text('立即采集')),
+            if (service.scraping)
+              OutlinedButton(
+                  onPressed: service.cancelScraper, child: const Text('取消采集')),
+          ]),
+          const SizedBox(height: 12),
+          if (service.settings.mooc && service.settings.moocEdge)
+            const Text('首次使用或登录过期时，在专用 Edge 窗口完成登录。关闭该窗口后点击「立即采集」。'),
+          Text(service.nextScrape == null
+              ? '每日采集尚未开启。'
+              : '下次采集 ${_stamp(service.nextScrape!)}'),
+          const SizedBox(height: 8),
+          const Text('在软件打开或托盘运行时执行，重开后补跑当天已到时间的采集。'),
+        ] else
+          const Text(
+              'Python 定时采集在 Windows 上运行。手机可导入脚本生成的 todos.json，或通过任务备份获取电脑版已采集的任务。'),
+        if (service.scraping)
+          const Padding(
+              padding: EdgeInsets.all(12),
+              child: Column(children: [
+                LinearProgressIndicator(),
+                SizedBox(height: 8),
+                Text('正在采集，番茄钟可继续使用。')
+              ])),
+      ];
+
+  List<Widget> collection(AutomationController service) => [
+        _RecentScrapeDetails(
+            service: service, onOpenTask: widget.onOpenTask, showSummary: true),
+        const Divider(height: 28),
+        Text('导入与去重', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Text(expiredRuleLabel(service.settings.expiredAfterDays)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 10, runSpacing: 6, children: [
+          OutlinedButton.icon(
+              key: const ValueKey('auto-configure-expiry'),
+              onPressed: busy || service.scraping
+                  ? null
+                  : () => configureExpiry(service),
+              icon: const Icon(Icons.filter_alt_outlined),
+              label: const Text('过期任务规则')),
+          OutlinedButton.icon(
+              key: const ValueKey('auto-import-json'),
+              onPressed: busy || service.scraping ? null : importJson,
+              icon: const Icon(Icons.file_open_outlined),
+              label: const Text('导入采集结果')),
+        ]),
+        const SizedBox(height: 8),
+        const Text('相同平台任务按来源编号去重。会保留任务完成状态、分组、子任务、备注以及手动修改。'),
+      ];
+
+  List<Widget> controls(AutomationController service) => [
+        Text('自动化', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text('定时整理学习任务 · 时间均为北京时间',
+            style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 10),
+        Wrap(spacing: 10, runSpacing: 8, children: [
+          ChoiceChip(
+              key: const ValueKey('auto-morning-tab'),
+              label: Badge(
+                  isLabelVisible: service.hasUnread,
+                  child: const Padding(
+                      padding: EdgeInsets.only(right: 6), child: Text('今日开始'))),
+              selected: !scraperPage,
+              onSelected: (_) => setState(() => scraperPage = false)),
+          ChoiceChip(
+              key: const ValueKey('auto-scraper-tab'),
+              label: const Text('学习平台采集'),
+              selected: scraperPage,
+              onSelected: (_) => setState(() => scraperPage = true)),
+        ]),
+        const Divider(height: 20),
+        if (notice.isNotEmpty ||
+            service.error.isNotEmpty &&
+                (!scraperPage ||
+                    service.error != service.scrapeStatus['error']))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(notice.isNotEmpty ? notice : service.error,
+                style: TextStyle(
+                    color: notice.isNotEmpty
+                        ? null
+                        : Theme.of(context).colorScheme.error)),
+          ),
+        ...(scraperPage ? scraperSettings(service) : morningSettings(service)),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final service = auto;
+    if (service == null) {
+      return Padding(
+          padding: gardenPageInsets(context),
+          child: GlassPanel(
+              padding: const EdgeInsets.all(20),
+              child: Center(
+                  child: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('自动化暂不可用'),
+                TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => execute(widget.controller.initializeAutomation),
+                    child: const Text('重新加载')),
+              ])))));
+    }
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 740;
+      final padding = EdgeInsets.all(wide ? 18 : 14);
+      final settings = controls(service);
+      final details = scraperPage ? collection(service) : inbox(service);
+      Widget scrollPanel(List<Widget> children) => GlassPanel(
+            child: ListView(
+              key: ValueKey(scraperPage),
+              primary: false,
+              padding: padding,
+              children: children,
+            ),
+          );
+      return Padding(
+        padding: gardenPageInsets(context),
+        child: wide
+            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: scrollPanel(settings)),
+                const SizedBox(width: 16),
+                Expanded(child: scrollPanel(details)),
+              ])
+            : scrollPanel([...settings, const Divider(height: 28), ...details]),
+      );
+    });
+  }
+}
+
+/// The compact home preview and AUTO use the same saved collection snapshot.
+class RecentScrapePanel extends StatelessWidget {
+  final AutomationController service;
+  final Future<void> Function(String id) onOpenTask;
+  final bool showSummary;
+
+  const RecentScrapePanel({
+    super.key,
+    required this.service,
+    required this.onOpenTask,
+    this.showSummary = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => GlassPanel(
+      child: _RecentScrapeDetails(
+          service: service,
+          onOpenTask: onOpenTask,
+          showSummary: showSummary,
+          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 18)));
+}
+
+class _RecentScrapeDetails extends StatelessWidget {
+  final AutomationController service;
+  final Future<void> Function(String id) onOpenTask;
+  final bool showSummary;
+  final EdgeInsets padding;
+
+  const _RecentScrapeDetails({
+    required this.service,
+    required this.onOpenTask,
+    required this.showSummary,
+    this.padding = EdgeInsets.zero,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final record = service.scrapeStatus;
+    final timestamp = record['lastRunAt'] as String?;
+    final rows = record['rows'] as List?;
+    final error = record['error'] as String? ?? '';
+    final added =
+        rows?.whereType<Json>().where((row) => row['outcome'] == '新增').length;
+    final hasCount =
+        added != null && timestamp != null && (error.isEmpty || added > 0);
+    final details =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(hasCount ? '新增 $added 项任务' : '最近一次采集',
+          style: theme.textTheme.titleLarge),
+      const SizedBox(height: 5),
+      Row(children: [
+        const Icon(Icons.layers_outlined, size: 16),
+        const SizedBox(width: 5),
+        Expanded(
+            child: Text(
+                timestamp == null
+                    ? '暂无采集记录'
+                    : '${hasCount ? '最近采集  ' : ''}${_stamp(utc(timestamp))}',
+                style: theme.textTheme.bodySmall)),
+      ]),
+    ]);
+
+    final capsule = DecoratedBox(
+      decoration: ShapeDecoration(
+        color: theme.colorScheme.shadow.withValues(alpha: .25),
+        shape: StadiumBorder(
+            side: BorderSide(
+                color: theme.colorScheme.onSurface.withValues(alpha: .18))),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        child: Text('查看详情', style: theme.textTheme.titleSmall),
+      ),
+    );
+    return InkWell(
+      key: const ValueKey('recent-scrape'),
+      onTap: timestamp == null ? null : () => _showDetails(context),
+      child: Padding(
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (timestamp == null)
+              details
+            else
+              LayoutBuilder(
+                  builder: (context, constraints) => constraints.maxWidth <
+                          21 * MediaQuery.textScalerOf(context).scale(14)
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                              details,
+                              const SizedBox(height: 8),
+                              capsule
+                            ])
+                      : Row(children: [
+                          Expanded(child: details),
+                          const SizedBox(width: 8),
+                          capsule
+                        ])),
+            if (showSummary && record['summary'] != null) ...[
+              const Divider(height: 20),
+              Text(record['summary'] as String),
+            ],
+            if (error.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(error,
+                  maxLines: showSummary ? null : 2,
+                  overflow: showSummary
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis,
+                  style: TextStyle(color: theme.colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDetails(BuildContext context) async {
     final record = service.scrapeStatus;
     final rows = (record['rows'] as List?)?.map(asJson).toList();
     final missing = record['unlistedExpired'] as int? ?? 0;
@@ -513,62 +803,63 @@ class _AutomationPageState extends State<AutomationPage> {
                   content: SizedBox(
                       width: 540,
                       height: MediaQuery.sizeOf(ctx).height * .52,
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                                '${_stamp(utc(record['lastRunAt'] as String))}\n${record['summary'] ?? ''}'),
-                            if ((record['error'] as String? ?? '').isNotEmpty)
-                              Text(record['error'] as String),
-                            if (labels.isNotEmpty)
-                              Wrap(spacing: 8, children: [
-                                for (final label in labels)
-                                  ChoiceChip(
-                                      label: Text('$label ${count(label)}'),
-                                      selected: label == selected,
-                                      onSelected: (_) =>
-                                          update(() => selected = label)),
-                              ]),
-                            if (rows == null)
-                              const Text('这条旧记录只保存了数量。下次采集后可以查看任务明细。')
-                            else if (labels.isEmpty)
-                              const Text('本次没有可列出的任务。'),
-                            if (selected == '忽略过期' && missing > 0)
-                              Text('采集脚本另有 $missing 项过期任务仅提供了数量。'),
-                            Expanded(
-                                child: ListView.builder(
-                                    itemCount: items.length,
-                                    itemBuilder: (_, index) {
-                                      final row = items[index],
-                                          id = row['id'] as String?;
-                                      final exists = liveIds.contains(id);
-                                      return ListTile(
-                                          contentPadding: EdgeInsets.zero,
-                                          title: Text(row['title'] as String),
-                                          subtitle: Text([
-                                            scraperPlatforms[row['platform']]!,
-                                            if ((row['course'] as String)
-                                                .isNotEmpty)
-                                              row['course'] as String,
-                                            row['dueAt'] == null
-                                                ? '未设截止日期'
-                                                : '截止 ${_stamp(utc(row['dueAt'] as String))}',
-                                            if (!exists && selected != '忽略过期')
-                                              '本机任务已删除',
-                                          ].join(' · ')),
-                                          trailing: exists
-                                              ? const Icon(Icons.chevron_right)
-                                              : null,
-                                          onTap: !exists
-                                              ? null
-                                              : () async {
-                                                  await widget.onOpenTask(id!);
-                                                  if (ctx.mounted) {
-                                                    update(() {});
-                                                  }
-                                                });
-                                    })),
-                          ])),
+                      child: CustomScrollView(slivers: [
+                        SliverList.list(children: [
+                          Text(
+                              '${_stamp(utc(record['lastRunAt'] as String))}\n${record['summary'] ?? ''}'),
+                          if ((record['error'] as String? ?? '').isNotEmpty)
+                            Text(record['error'] as String,
+                                style: TextStyle(
+                                    color: Theme.of(ctx).colorScheme.error)),
+                          if (labels.isNotEmpty)
+                            Wrap(spacing: 8, children: [
+                              for (final label in labels)
+                                ChoiceChip(
+                                    label: Text('$label ${count(label)}'),
+                                    selected: label == selected,
+                                    onSelected: (_) =>
+                                        update(() => selected = label)),
+                            ]),
+                          if (rows == null)
+                            const Text('这条旧记录只保存了数量。下次采集后可以查看任务明细。')
+                          else if (labels.isEmpty)
+                            const Text('本次没有可列出的任务。'),
+                          if (selected == '忽略过期' && missing > 0)
+                            Text('采集脚本另有 $missing 项过期任务仅提供了数量。'),
+                          const Divider(height: 20),
+                        ]),
+                        SliverList.builder(
+                            itemCount: items.length,
+                            itemBuilder: (_, index) {
+                              final row = items[index],
+                                  id = row['id'] as String?;
+                              final exists = liveIds.contains(id);
+                              return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(row['title'] as String),
+                                  subtitle: Text([
+                                    scraperPlatforms[row['platform']]!,
+                                    if ((row['course'] as String).isNotEmpty)
+                                      row['course'] as String,
+                                    row['dueAt'] == null
+                                        ? '未设截止日期'
+                                        : '截止 ${_stamp(utc(row['dueAt'] as String))}',
+                                    if (!exists && selected != '忽略过期')
+                                      '本机任务已删除',
+                                  ].join(' · ')),
+                                  trailing: exists
+                                      ? const Icon(Icons.chevron_right)
+                                      : null,
+                                  onTap: !exists
+                                      ? null
+                                      : () async {
+                                          await onOpenTask(id!);
+                                          if (ctx.mounted) {
+                                            update(() {});
+                                          }
+                                        });
+                            }),
+                      ])),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx),
@@ -577,153 +868,5 @@ class _AutomationPageState extends State<AutomationPage> {
                 );
               },
             ));
-  }
-
-  List<Widget> scraperCards(AutomationController service) => [
-        panel([
-          Text('学习平台任务采集', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          if (service.supportsScraper) ...[
-            SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                key: const ValueKey('auto-scraper-enabled'),
-                title: const Text('每日自动采集'),
-                subtitle: const Text('学习通和中国大学MOOC的作业、考试、测验将保存为任务。'),
-                value: service.settings.scraperEnabled,
-                onChanged: busy || service.scraping
-                    ? null
-                    : (value) => execute(() => service.saveSettings(
-                        service.settings.copyWith({'scraperEnabled': value})))),
-            Wrap(spacing: 10, runSpacing: 8, children: [
-              OutlinedButton.icon(
-                  key: const ValueKey('auto-scraper-time'),
-                  icon: const Icon(Icons.schedule),
-                  onPressed:
-                      busy || service.scraping ? null : () => chooseTime(false),
-                  label: Text(
-                      '采集时间 ${minuteLabel(service.settings.scraperMinute)}')),
-              OutlinedButton(
-                  key: const ValueKey('auto-configure-scraper'),
-                  onPressed: busy || service.scraping
-                      ? null
-                      : () => configureScraper(service),
-                  child: const Text('配置采集')),
-              if (service.settings.mooc && service.settings.moocEdge)
-                OutlinedButton.icon(
-                    icon: const Icon(Icons.login),
-                    onPressed: busy || service.scraping
-                        ? null
-                        : () => execute(() => openMoocLogin(service.directory)),
-                    label: const Text('登录中国大学MOOC')),
-              FilledButton(
-                  key: const ValueKey('auto-run-scraper'),
-                  onPressed: busy || service.scraping
-                      ? null
-                      : () => execute(service.runScraper),
-                  child: const Text('立即采集')),
-              if (service.scraping)
-                OutlinedButton(
-                    onPressed: service.cancelScraper,
-                    child: const Text('取消采集')),
-            ]),
-            const SizedBox(height: 12),
-            if (service.settings.mooc && service.settings.moocEdge)
-              const Text('首次使用或登录过期时，在专用 Edge 窗口完成登录。关闭该窗口后点击「立即采集」。'),
-            Text(service.nextScrape == null
-                ? '每日采集尚未开启。'
-                : '下次采集 ${_stamp(service.nextScrape!)}'),
-            const SizedBox(height: 8),
-            const Text('在软件打开或托盘运行时执行，重开后补跑当天已到时间的采集。'),
-          ] else
-            const Text(
-                'Python 定时采集在 Windows 上运行。手机可导入脚本生成的 todos.json，或通过任务备份获取电脑版已采集的任务。'),
-          const SizedBox(height: 14),
-          Text(expiredRuleLabel(service.settings.expiredAfterDays)),
-          OutlinedButton.icon(
-              key: const ValueKey('auto-configure-expiry'),
-              onPressed: busy || service.scraping
-                  ? null
-                  : () => configureExpiry(service),
-              icon: const Icon(Icons.filter_alt_outlined),
-              label: const Text('过期任务规则')),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-              key: const ValueKey('auto-import-json'),
-              onPressed: busy || service.scraping ? null : importJson,
-              icon: const Icon(Icons.file_open_outlined),
-              label: const Text('导入采集结果')),
-          const SizedBox(height: 8),
-          const Text('相同平台任务按来源编号去重。会保留任务完成状态、分组、子任务、备注以及手动修改。'),
-        ]),
-        if (service.scraping)
-          const Padding(
-              padding: EdgeInsets.all(12),
-              child: Column(children: [
-                LinearProgressIndicator(),
-                SizedBox(height: 8),
-                Text('正在采集，番茄钟可继续使用。')
-              ])),
-        Card(
-            child: ListTile(
-          key: const ValueKey('recent-scrape'),
-          title: const Text('最近一次采集'),
-          subtitle: Text([
-            if (service.scrapeStatus['lastRunAt'] == null)
-              '暂无采集记录'
-            else
-              _stamp(utc(service.scrapeStatus['lastRunAt'] as String)),
-            if (service.scrapeStatus['summary'] != null)
-              service.scrapeStatus['summary'] as String,
-            if ((service.scrapeStatus['error'] as String? ?? '').isNotEmpty)
-              service.scrapeStatus['error'] as String,
-          ].join('\n')),
-          trailing: service.scrapeStatus['lastRunAt'] == null
-              ? null
-              : const Icon(Icons.chevron_right),
-          onTap: service.scrapeStatus['lastRunAt'] == null
-              ? null
-              : () => showRecentScrape(service),
-        )),
-      ];
-
-  @override
-  Widget build(BuildContext context) {
-    final service = auto;
-    if (service == null) {
-      return Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('自动化暂不可用'),
-        TextButton(
-            onPressed: busy
-                ? null
-                : () => execute(widget.controller.initializeAutomation),
-            child: const Text('重新加载')),
-      ]));
-    }
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('自动化', style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 6),
-      const Text('定时整理学习任务 · 时间均为北京时间'),
-      const SizedBox(height: 18),
-      Wrap(spacing: 10, runSpacing: 8, children: [
-        ChoiceChip(
-            key: const ValueKey('auto-morning-tab'),
-            label: Badge(
-                isLabelVisible: service.hasUnread,
-                child: const Padding(
-                    padding: EdgeInsets.only(right: 6), child: Text('今日开始'))),
-            selected: !scraperPage,
-            onSelected: (_) => setState(() => scraperPage = false)),
-        ChoiceChip(
-            key: const ValueKey('auto-scraper-tab'),
-            label: const Text('学习平台采集'),
-            selected: scraperPage,
-            onSelected: (_) => setState(() => scraperPage = true)),
-      ]),
-      const SizedBox(height: 14),
-      if (notice.isNotEmpty || service.error.isNotEmpty)
-        panel([Text(notice.isNotEmpty ? notice : service.error)]),
-      ...(scraperPage ? scraperCards(service) : morningCards(service)),
-    ]);
   }
 }

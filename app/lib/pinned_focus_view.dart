@@ -18,20 +18,58 @@ class PinnedFocusView extends StatefulWidget {
 }
 
 class _PinnedFocusViewState extends State<PinnedFocusView> {
+  // The desktop compositor supplies the blur and opacity. Keep the controls
+  // neutral and at full contrast even over a bright desktop.
+  static const _capsule = ButtonStyle(
+    shape: WidgetStatePropertyAll(StadiumBorder()),
+    minimumSize: WidgetStatePropertyAll(Size(118, 44)),
+    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 21)),
+    textStyle: WidgetStatePropertyAll(
+        TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+    elevation: WidgetStatePropertyAll(2),
+    shadowColor: WidgetStatePropertyAll(Colors.black38),
+    surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
+  );
+
   static final _glassTheme = ThemeData(
+    splashFactory: NoSplash.splashFactory,
     colorScheme: ColorScheme.fromSeed(
       seedColor: Colors.grey,
       brightness: Brightness.dark,
       dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
     ).copyWith(
       primary: Colors.white,
-      onPrimary: const Color(0xff262626),
+      onPrimary: const Color(0xff162724),
       onSurface: Colors.white,
+      onSurfaceVariant: const Color(0xeeffffff),
       outline: Colors.white70,
-      surfaceContainerHighest: const Color(0x50ffffff),
+      surfaceContainerHighest: const Color(0x41ffffff),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: _capsule.copyWith(
+        backgroundColor: const WidgetStatePropertyAll(Color(0xffecfff9)),
+        side: const WidgetStatePropertyAll(BorderSide(color: Colors.white70)),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: _capsule.copyWith(
+        foregroundColor: const WidgetStatePropertyAll(Colors.white),
+        backgroundColor: const WidgetStatePropertyAll(Color(0x80131622)),
+        side: const WidgetStatePropertyAll(BorderSide(color: Colors.white24)),
+      ),
+    ),
+    iconButtonTheme: const IconButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll(Colors.white),
+        backgroundColor: WidgetStatePropertyAll(Color(0x80131622)),
+      ),
     ),
     popupMenuTheme: const PopupMenuThemeData(
-      color: Color(0xff353535),
+      color: Color(0xf5252731),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(18)),
+        side: BorderSide(color: Colors.white24),
+      ),
       surfaceTintColor: Colors.transparent,
     ),
   );
@@ -115,7 +153,7 @@ class _PinnedFocusViewState extends State<PinnedFocusView> {
                                                   children: [
                                                     IgnorePointer(
                                                         child: widget.dial),
-                                                    const SizedBox(height: 20),
+                                                    const SizedBox(height: 16),
                                                     widget.controls
                                                   ])))))),
                           Positioned(

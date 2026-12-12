@@ -3,9 +3,11 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:focus_garden/app_background.dart';
 import 'package:focus_garden/app_controller.dart';
 import 'package:focus_garden/automation_controller.dart';
 import 'package:focus_garden/data/store.dart';
+import 'package:focus_garden/domain/automation.dart';
 import 'package:focus_garden/domain/models.dart';
 import 'package:focus_garden/main.dart';
 import 'package:focus_garden/task_editor.dart';
@@ -102,6 +104,63 @@ void main() {
     }
     await tester.tap(find.text('AUTO').last);
     await tester.pumpAndSettle();
+  }
+
+  for (final size in [const Size(850, 640), const Size(1408, 1026)]) {
+    testWidgets(
+        'AUTO and music glass edges align with the desktop rail at $size',
+        (tester) async {
+      if (size.width > 1000) {
+        service.messages = [
+          for (var i = 0; i < 24; i++)
+            buildMorningMessage(
+                c.tasks, service.now().subtract(Duration(days: i))),
+        ];
+      }
+      await openAuto(tester, size, Brightness.dark);
+
+      // Measure the painted glass, excluding the rail's outer margins.
+      Rect surface(Finder content) {
+        final panel =
+            find.ancestor(of: content, matching: find.byType(GlassPanel));
+        expect(panel, findsOneWidget);
+        return tester.getRect(find
+            .descendant(of: panel, matching: find.byType(BackdropFilter))
+            .first);
+      }
+
+      void expectAligned(Finder left, Finder right) {
+        final rail = surface(find.byType(NavigationRail));
+        final first = surface(left);
+        final second = surface(right);
+        for (final rect in [first, second]) {
+          expect(rect.top, rail.top);
+          expect(rect.bottom, rail.bottom);
+        }
+        expect(first.left - rail.right, 16);
+        expect(second.left - first.right, 16);
+        expect(size.width - second.right, 16);
+      }
+
+      final options = find.byKey(const ValueKey('auto-scraper-tab'));
+      final inbox = find.text('今日开始收件箱');
+      expectAligned(options, inbox);
+      if (service.messages.isNotEmpty) {
+        final scroll = Scrollable.of(tester.element(inbox)).position;
+        expect(scroll.maxScrollExtent, greaterThan(0));
+        scroll.jumpTo(160);
+        await tester.pumpAndSettle();
+        expect(options.hitTestable(), findsOneWidget);
+      }
+      await tester.tap(options);
+      await tester.pumpAndSettle();
+      expectAligned(options, find.byKey(const ValueKey('recent-scrape')));
+      await tester.tap(find.text('音乐库').last);
+      await tester.pumpAndSettle();
+      expectAligned(find.byKey(const ValueKey('new-playlist')),
+          find.byKey(const ValueKey('add-playlist-files')));
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final size in [const Size(1180, 1000), const Size(390, 844)]) {

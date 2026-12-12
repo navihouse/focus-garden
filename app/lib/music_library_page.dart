@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'app_background.dart';
 import 'app_controller.dart';
 import 'domain/models.dart';
 import 'domain/music_library.dart';
@@ -138,47 +139,54 @@ class _MusicLibraryPageState extends State<MusicLibraryPage> {
           ]);
   Widget folder(MusicPlaylist list, {bool compact = false}) {
     final selected = list.id == c.currentPlaylist.id;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final icon = Icon(selected ? Icons.folder : Icons.folder_outlined,
+        color: selected ? colors.primary : colors.onSurfaceVariant);
     return Semantics(
         selected: selected,
         button: true,
-        child: Card(
+        child: Material(
             key: ValueKey('playlist-${list.id}'),
+            color: selected
+                ? colors.primary.withValues(alpha: .16)
+                : colors.onSurface.withValues(alpha: .055),
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(17),
                 side: BorderSide(
                     color: selected
-                        ? Theme.of(context).colorScheme.primary
+                        ? colors.primary.withValues(alpha: .75)
                         : Colors.transparent,
-                    width: 1.5)),
+                    width: 1)),
+            clipBehavior: Clip.antiAlias,
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
               onTap: () => c.perform(() => c.selectPlaylist(list.id)),
               child: compact
                   ? Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 6, 8),
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(children: [
-                              Icon(
-                                  selected
-                                      ? Icons.folder
-                                      : Icons.folder_outlined,
-                                  color: Theme.of(context).colorScheme.primary),
+                              icon,
                               const Spacer(),
                               playlistMenu(list)
                             ]),
                             Text(list.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleSmall),
+                                style: theme.textTheme.titleSmall),
                             Text(
                                 '${list.tracks.length} 首${selected ? ' · 当前歌单' : ''}',
-                                maxLines: 1),
+                                style: theme.textTheme.bodySmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis),
                           ]))
                   : ListTile(
-                      leading:
-                          Icon(selected ? Icons.folder : Icons.folder_outlined),
+                      contentPadding: const EdgeInsets.only(left: 12, right: 4),
+                      horizontalTitleGap: 8,
+                      minLeadingWidth: 24,
+                      leading: icon,
                       title: Text(list.name,
                           maxLines: 2, overflow: TextOverflow.ellipsis),
                       subtitle: Text('${list.tracks.length} 首'),
@@ -195,123 +203,143 @@ class _MusicLibraryPageState extends State<MusicLibraryPage> {
             onPressed: editName,
             icon: const Icon(Icons.create_new_folder_outlined))
       ]);
-  List<Widget> get contents => [
-        Text(c.currentPlaylist.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 12),
-        Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                  key: const ValueKey('add-playlist-files'),
-                  onPressed: importFiles,
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加文件')),
-              Text('${c.tracks.length} 首 · 仅播放当前歌单'),
-            ]),
-        const SizedBox(height: 10),
-        Text(c.android
-            ? '导入的音乐保存在本机；歌单和音乐不随任务备份传输。'
-            : '引用本地文件，移动文件后需重新添加。歌单和音乐不随任务备份传输。'),
-        const SizedBox(height: 18),
-        Card(
-            child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: widget.playerBuilder())),
-        const SizedBox(height: 10),
-        Text(c.android
-            ? '开始专注后播放当前歌单；暂停、结束和休息时暂停音乐。'
-            : '可直接试听当前歌单；暂停计时、结束和休息时暂停音乐。'),
-        const Text('切换歌单会切换播放范围；正在播放时从新歌单第一首继续。空歌单会停止播放。'),
-        const SizedBox(height: 16),
-        if (c.tracks.isEmpty)
-          const Padding(
-              padding: EdgeInsets.symmetric(vertical: 36),
-              child: Text('这个歌单还没有歌曲。点击“添加文件”，导入 MP3、FLAC、WAV、M4A、OGG 或 AAC。')),
-        for (final (index, track) in c.tracks.indexed)
-          ListTile(
-              key: ValueKey('song-${c.currentPlaylist.id}-${track['id']}'),
-              leading: Icon(index == c.trackIndex && c.playing
-                  ? Icons.graphic_eq
-                  : Icons.music_note_outlined),
-              title: Text(track['name'] as String,
-                  maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text(track['path'] as String,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () => c.perform(() => c.music('select', index)),
-              trailing: PopupMenuButton<String>(
-                  key: ValueKey('song-menu-${track['id']}'),
-                  tooltip: '歌曲选项',
-                  onSelected: (action) {
-                    if (action == 'remove') {
-                      c.perform(() => c.removeTrack(
-                          c.currentPlaylist.id, track['id'] as String));
-                    } else {
-                      transfer(track, copy: action == 'copy');
-                    }
-                  },
-                  itemBuilder: (_) => [
-                        PopupMenuItem(
-                            value: 'move',
-                            enabled: c.playlists.length > 1,
-                            child: const Text('移动到歌单')),
-                        PopupMenuItem(
-                            value: 'copy',
-                            enabled: c.playlists.length > 1,
-                            child: const Text('复制到歌单')),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(
-                            value: 'remove', child: Text('从当前歌单移除')),
-                      ])),
-      ];
+  List<Widget> get contents {
+    final theme = Theme.of(context);
+    final hint = theme.textTheme.bodySmall
+        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return [
+      Row(children: [
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(c.currentPlaylist.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleLarge),
+          Text('${c.tracks.length} 首 · 仅播放当前歌单', style: hint),
+        ])),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+            key: const ValueKey('add-playlist-files'),
+            onPressed: importFiles,
+            icon: const Icon(Icons.add),
+            label: const Text('添加文件')),
+      ]),
+      const SizedBox(height: 16),
+      widget.playerBuilder(),
+      const SizedBox(height: 8),
+      Text(c.android ? '音乐保存在本机，歌单和音乐不随任务备份传输。' : '移动本地文件后需重新添加。歌单和音乐不随任务备份传输。',
+          style: hint),
+      Text(
+          c.android
+              ? '开始专注后播放当前歌单。暂停、结束和休息时暂停音乐。'
+              : '可直接试听当前歌单。暂停计时、结束和休息时暂停音乐。',
+          style: hint),
+      Text('播放中切换歌单会从新歌单第一首继续。切到空歌单会停止播放。', style: hint),
+      const Divider(height: 24),
+      if (c.tracks.isEmpty)
+        const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('这个歌单还没有歌曲。点击“添加文件”，导入 MP3、FLAC、WAV、M4A、OGG 或 AAC。')),
+      for (final (index, track) in c.tracks.indexed) ...[
+        if (index > 0) const Divider(height: 1),
+        ListTile(
+            key: ValueKey('song-${c.currentPlaylist.id}-${track['id']}'),
+            contentPadding: EdgeInsets.zero,
+            horizontalTitleGap: 10,
+            minLeadingWidth: 24,
+            selected: index == c.trackIndex && c.playing,
+            leading: Icon(index == c.trackIndex && c.playing
+                ? Icons.graphic_eq
+                : Icons.music_note_outlined),
+            title: Text(track['name'] as String,
+                maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(track['path'] as String,
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () => c.perform(() => c.music('select', index)),
+            trailing: PopupMenuButton<String>(
+                key: ValueKey('song-menu-${track['id']}'),
+                tooltip: '歌曲选项',
+                onSelected: (action) {
+                  if (action == 'remove') {
+                    c.perform(() => c.removeTrack(
+                        c.currentPlaylist.id, track['id'] as String));
+                  } else {
+                    transfer(track, copy: action == 'copy');
+                  }
+                },
+                itemBuilder: (_) => [
+                      PopupMenuItem(
+                          value: 'move',
+                          enabled: c.playlists.length > 1,
+                          child: const Text('移动到歌单')),
+                      PopupMenuItem(
+                          value: 'copy',
+                          enabled: c.playlists.length > 1,
+                          child: const Text('复制到歌单')),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(
+                          value: 'remove', child: Text('从当前歌单移除')),
+                    ])),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: c,
       builder: (context, _) => LayoutBuilder(builder: (context, constraints) {
-            if (constraints.maxWidth >= 900) {
-              return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                        width: 260,
-                        child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
-                            child: Column(children: [
+            final wide = constraints.maxWidth >= 740;
+            return Padding(
+                padding: gardenPageInsets(context),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (wide) ...[
+                        SizedBox(
+                            width: 250,
+                            child: GlassPanel(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(children: [
+                                  folderHeader,
+                                  const SizedBox(height: 8),
+                                  Expanded(
+                                      child: ListView.separated(
+                                          primary: false,
+                                          itemCount: c.playlists.length,
+                                          separatorBuilder: (_, index) =>
+                                              const SizedBox(height: 8),
+                                          itemBuilder: (_, i) =>
+                                              folder(c.playlists[i]))),
+                                ]))),
+                        const SizedBox(width: 16),
+                      ],
+                      Expanded(
+                          child: GlassPanel(
+                              child: ListView(
+                                  primary: false,
+                                  padding: EdgeInsets.all(wide ? 20 : 14),
+                                  children: [
+                            if (!wide) ...[
                               folderHeader,
-                              const SizedBox(height: 12),
-                              Expanded(
+                              const SizedBox(height: 6),
+                              SizedBox(
+                                  height: 68 +
+                                      MediaQuery.textScalerOf(context)
+                                          .scale(47),
                                   child: ListView.separated(
+                                      scrollDirection: Axis.horizontal,
                                       itemCount: c.playlists.length,
                                       separatorBuilder: (_, index) =>
-                                          const SizedBox(height: 10),
-                                      itemBuilder: (_, i) =>
-                                          folder(c.playlists[i]))),
-                            ]))),
-                    const VerticalDivider(width: 1),
-                    Expanded(
-                        child: ListView(
-                            padding: const EdgeInsets.all(24),
-                            children: contents)),
-                  ]);
-            }
-            return ListView(padding: const EdgeInsets.all(24), children: [
-              folderHeader,
-              const SizedBox(height: 10),
-              SizedBox(
-                  height: MediaQuery.textScalerOf(context).scale(140),
-                  child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: c.playlists.length,
-                      separatorBuilder: (_, index) => const SizedBox(width: 10),
-                      itemBuilder: (_, i) => SizedBox(
-                          width: 200,
-                          child: folder(c.playlists[i], compact: true)))),
-              const SizedBox(height: 22),
-              ...contents,
-            ]);
+                                          const SizedBox(width: 8),
+                                      itemBuilder: (_, i) => SizedBox(
+                                          width: 176,
+                                          child: folder(c.playlists[i],
+                                              compact: true)))),
+                              const SizedBox(height: 16),
+                            ],
+                            ...contents,
+                          ]))),
+                    ]));
           }));
 }
