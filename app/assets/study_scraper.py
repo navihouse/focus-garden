@@ -5,10 +5,10 @@ study_scraper.py —— 学习通(超星) / 中国大学MOOC(icourse163) 作业�
 
 设计要点
 --------
-* 只登录一次：把浏览器里已登录的 Cookie 粘进文本文件即可，脚本不接触账号密码。
+* 可选专用 Edge 会话或本地 Cookie 文件。需重新验证时在平台官网登录。
 * 只抓「作业 / 测验 / 考试 + 截止时间」，不抓课程资料、公告、视频进度。
 * 输出两份文件：todos.json（给程序用）+ todos.md（给人看）。
-* 纯 Python + requests，无浏览器依赖；解析全部用正则，离线可自测（--selftest）。
+* Python + requests，专用 Edge 模式另需 playwright。可离线自测（--selftest）。
 
 常用命令
 --------
@@ -54,7 +54,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-SCRIPT_BUILD = "2026-12-11.1"
+SCRIPT_BUILD = "2026-12-11.1-dual-edge"
 
 # 脚本所在目录。所有相对路径（cookies/、out/）都相对**脚本**解析，
 # 而不是相对当前工作目录 —— 否则在 VS Code / 任务计划里双击运行，
@@ -1218,10 +1218,10 @@ def ic_collect_courses(post, args, log, *, sequential):
     return items, report
 
 
-def collect_icourse_edge(profile, args, log):
-    """Use the dedicated profile. Only the two fixed MOOC RPCs receive the CSRF header."""
+def _collect_edge(profile, platform, collect):
+    """Use only the dedicated sign-in window for this platform."""
     def failed(reason):
-        return [], SourceReport(PLATFORM_ICOURSE163, ok=False, warnings=[reason])
+        return [], SourceReport(platform, ok=False, warnings=[reason])
 
     if not Path(profile, "Default").is_dir():
         return failed("edge_login")
@@ -1238,45 +1238,7 @@ def collect_icourse_edge(profile, args, log):
             except Error:
                 return failed("edge_launch")
             try:
-                page = context.pages[0] if context.pages else context.new_page()
-                landing = page.goto(IC_ORIGIN, wait_until="load", timeout=args.timeout * 1000)
-                if landing is None or landing.status >= 400:
-                    return failed("edge_network")
-                if urlsplit(page.url).netloc != urlsplit(IC_ORIGIN).netloc:
-                    return failed("edge_login")
-
-                def post(endpoint, data, referer):
-                    if endpoint not in (IC_PANEL_URL, IC_TERM_URL):
-                        raise ValueError("Unknown MOOC endpoint")
-                    csrf = next((c["value"] for c in context.cookies([endpoint])
-                                 if c["name"] == "NTESSTUDYSI"), None)
-                    if not csrf:
-                        raise AuthExpired("edge_login")
-                    response = context.request.post(
-                        f"{endpoint}?csrfKey={quote(csrf, safe='')}", form=data,
-                        headers={**IC_HEADERS(csrf), "Referer": referer},
-                        max_redirects=0, timeout=args.timeout * 1000)
-                    try:
-                        if response.status in (401, 403) or 300 <= response.status < 400:
-                            raise AuthExpired("edge_login")
-                        if response.status >= 400:
-                            raise ConnectionError("edge_network")
-                        # Detach the response body before releasing Playwright buffers.
-                        result = requests.Response()
-                        result.status_code = response.status
-                        result._content = response.body()
-                        try:
-                            payload = result.json()
-                        except ValueError:
-                            raise ConnectionError("edge_response") from None
-                        if isinstance(payload, dict) and any(word in str(payload.get("message") or
-                                payload.get("msg") or "") for word in ("未登录", "请先登录", "请登录", "登录过期")):
-                            raise AuthExpired("edge_login")
-                        return result
-                    finally:
-                        response.dispose()
-
-                items, report = ic_collect_courses(post, args, log, sequential=True)
+                items, report = collect(context)
                 if not report.ok:
                     return failed("edge_check")
                 return items, report
@@ -1286,6 +1248,100 @@ def collect_icourse_edge(profile, args, log):
         return failed("edge_login")
     except (Error, OSError, HttpError):
         return failed("edge_network")
+
+
+class _ChaoxingEdgeHttp:
+    """The browser manages its own session. Only read the configured course and task pages."""
+
+    def __init__(self, context, timeout):
+        self.request = context.request
+        self.timeout = timeout * 1000
+
+    def get(self, url, *, params=None, referer=None):
+        course_page = any(url == value for _, value in CX_COURSE_LIST_URLS)
+        task_page = url in CX_TASK_LIST_URLS.values()
+        detail_page = url.partition("?")[0] in CX_DETAIL_URLS.values()
+        if not (course_page or task_page or detail_page) or referer != CX_COURSE_PAGE:
+            raise HttpError("Unknown course page")
+        response = self.request.get(url, params=params, headers={"Referer": CX_COURSE_PAGE},
+                                    max_redirects=0, timeout=self.timeout)
+        try:
+            if response.status in (401, 403) or 300 <= response.status < 400:
+                raise AuthExpired("edge_login")
+            if response.status >= 400 and task_page:
+                raise ConnectionError("edge_network")
+            # The course parser can fall back to the other list endpoint.
+            # A missing detail page can still use the deadline on the list.
+            result = requests.Response()
+            result.status_code = response.status
+            result._content = response.body()
+            result.encoding = "utf-8"
+            head = result.text[:8000]
+            if looks_like_login_page(head) or any(word in head for word in ("登录已过期", "请重新登录", "未登录")):
+                raise AuthExpired("edge_login")
+            return result
+        finally:
+            response.dispose()
+
+
+def collect_chaoxing_edge(profile, args, log):
+    def collect(context):
+        http = _ChaoxingEdgeHttp(context, args.timeout)
+        courses, warnings = cx_discover_courses(http, log)
+        if not courses and warnings and all("HTTP " in warning for warning in warnings):
+            raise ConnectionError("edge_network")
+        # The synchronous Playwright API belongs to this thread.
+        items = [item for course in courses for item in cx_course_tasks(http, course, log)]
+        return items, SourceReport(PLATFORM_CHAOXING, ok=bool(courses), courses=len(courses),
+                                   items=len(items), warnings=warnings)
+
+    return _collect_edge(profile, PLATFORM_CHAOXING, collect)
+
+
+def collect_icourse_edge(profile, args, log):
+    """Only the two fixed MOOC RPCs receive the CSRF header."""
+    def collect(context):
+        page = context.pages[0] if context.pages else context.new_page()
+        landing = page.goto(IC_ORIGIN, wait_until="load", timeout=args.timeout * 1000)
+        if landing is None or landing.status >= 400:
+            raise ConnectionError("edge_network")
+        if urlsplit(page.url)[:2] != urlsplit(IC_ORIGIN)[:2]:
+            raise AuthExpired("edge_login")
+
+        def post(endpoint, data, referer):
+            if endpoint not in (IC_PANEL_URL, IC_TERM_URL):
+                raise ValueError("Unknown MOOC endpoint")
+            csrf = next((c["value"] for c in context.cookies([endpoint])
+                         if c["name"] == "NTESSTUDYSI"), None)
+            if not csrf:
+                raise AuthExpired("edge_login")
+            response = context.request.post(
+                f"{endpoint}?csrfKey={quote(csrf, safe='')}", form=data,
+                headers={**IC_HEADERS(csrf), "Referer": referer},
+                max_redirects=0, timeout=args.timeout * 1000)
+            try:
+                if response.status in (401, 403) or 300 <= response.status < 400:
+                    raise AuthExpired("edge_login")
+                if response.status >= 400:
+                    raise ConnectionError("edge_network")
+                # Detach the response body before releasing Playwright buffers.
+                result = requests.Response()
+                result.status_code = response.status
+                result._content = response.body()
+                try:
+                    payload = result.json()
+                except ValueError:
+                    raise ConnectionError("edge_response") from None
+                if isinstance(payload, dict) and any(word in str(payload.get("message") or
+                        payload.get("msg") or "") for word in ("未登录", "请先登录", "请登录", "登录过期")):
+                    raise AuthExpired("edge_login")
+                return result
+            finally:
+                response.dispose()
+
+        return ic_collect_courses(post, args, log, sequential=True)
+
+    return _collect_edge(profile, PLATFORM_ICOURSE163, collect)
 
 
 # --------------------------------------------------------------------------- #
@@ -1551,7 +1607,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="学习通 Cookie 文件（默认 cookies/chaoxing.txt）")
     p.add_argument("--icourse163-cookie", default="cookies/icourse163.txt",
                    help="中国大学MOOC Cookie 文件（默认 cookies/icourse163.txt）")
-    p.add_argument("--icourse-edge-profile", help="专注花园专用 Edge 登录目录")
+    p.add_argument("--chaoxing-edge-profile", help="学习通专用 Edge 登录目录")
+    p.add_argument("--icourse-edge-profile", help="中国大学MOOC专用 Edge 登录目录")
     p.add_argument("--cookie", default=None,
                    help="直接给 Cookie 字符串，覆盖上面的两个文件（只适合单平台）")
     p.add_argument("-o", "--out-dir", default="out", help="输出目录（默认 out/）")
@@ -1659,16 +1716,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.source in ("all", PLATFORM_ICOURSE163):
         wants.append(PLATFORM_ICOURSE163)
 
-    # 先把 Cookie 统统读出来：少一个文件就地报错，不要白发请求
+    # Browser login never falls back to a stored text file.
+    profiles = {PLATFORM_CHAOXING: args.chaoxing_edge_profile,
+                PLATFORM_ICOURSE163: args.icourse_edge_profile}
     cookie_map: dict[str, dict[str, str]] = {}
     for platform in wants:
-        if platform == PLATFORM_ICOURSE163 and args.icourse_edge_profile:
+        if profiles[platform]:
             cookie_map[platform] = {}
             continue
         path = args.chaoxing_cookie if platform == PLATFORM_CHAOXING else args.icourse163_cookie
         try:
             cookie_map[platform] = load_cookies(None, args.cookie) if args.cookie else load_cookies(path)
-        except SystemExit as exc:
+        except (SystemExit, OSError) as exc:
             print(f"{PLATFORM_LABEL[platform]}：{exc}", file=sys.stderr)
     if not cookie_map:
         print("\n没有可用的 Cookie，未发起任何请求。", file=sys.stderr)
@@ -1682,7 +1741,9 @@ def main(argv: list[str] | None = None) -> int:
 
     def run(platform: str, cookies: dict[str, str]) -> None:
         try:
-            if platform == PLATFORM_CHAOXING:
+            if platform == PLATFORM_CHAOXING and args.chaoxing_edge_profile:
+                items, report = collect_chaoxing_edge(args.chaoxing_edge_profile, args, log)
+            elif platform == PLATFORM_CHAOXING:
                 log("学习通：登录中…")
                 items, report = collect_chaoxing(cookies, args, log)
             elif args.icourse_edge_profile:
@@ -1694,19 +1755,20 @@ def main(argv: list[str] | None = None) -> int:
             reports.append(report)
             if args.probe:
                 if report.ok:
-                    log(f"  [OK] {PLATFORM_LABEL[platform]} Cookie 有效，{report.courses} 门课程，{report.items} 条待办")
+                    log(f"  [OK] {PLATFORM_LABEL[platform]} 已登录，{report.courses} 门课程，{report.items} 条待办")
                 else:
                     detail = "；".join(report.warnings) or "未登录或没有课程"
-                    log(f"  [FAIL] {PLATFORM_LABEL[platform]} Cookie 不可用：{detail}")
+                    log(f"  [FAIL] {PLATFORM_LABEL[platform]} 采集失败：{detail}")
         except AuthExpired as exc:
-            reports.append(SourceReport(platform, ok=False, warnings=[str(exc)]))
+            reports.append(SourceReport(platform, ok=False, warnings=["cookie_login"]))
             fatal.append(f"{PLATFORM_LABEL[platform]}：{exc}")
         except HttpError as exc:
             reports.append(SourceReport(platform, ok=False, warnings=[str(exc)]))
             fatal.append(f"{PLATFORM_LABEL[platform]}：{exc}")
         except Exception as exc:  # noqa: BLE001 —— 单个平台炸掉不影响另一个
-            reports.append(SourceReport(platform, ok=False, warnings=[f"{type(exc).__name__}: {exc}"]))
-            fatal.append(f"{PLATFORM_LABEL[platform]}：{type(exc).__name__}: {exc}")
+            message = "edge_check" if profiles[platform] else type(exc).__name__
+            reports.append(SourceReport(platform, ok=False, warnings=[message]))
+            fatal.append(f"{PLATFORM_LABEL[platform]}：{message}")
 
     for platform in wants:
         if platform in cookie_map:
@@ -1728,7 +1790,7 @@ def main(argv: list[str] | None = None) -> int:
             log(f"{label}：{state}；课程 {report.courses} 门；抓取 {report.items} 条")
             for warning in report.warnings:
                 log(f"  - {warning}")
-        return 0 if not fatal else 2
+        return 0 if all(report.ok for report in reports) else 2
 
     out_dir = Path(args.out_dir)
     json_path = out_dir / args.json_name

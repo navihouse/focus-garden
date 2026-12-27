@@ -198,7 +198,8 @@ class _GlassRailState extends State<GlassRail>
             ),
           },
           child: Stack(fit: StackFit.passthrough, children: [
-            Positioned.fill(child: IgnorePointer(child: _lens())),
+            Positioned.fill(
+                child: IgnorePointer(child: RepaintBoundary(child: _lens()))),
             NavigationRail(
               scrollable: true,
               selectedIndex: widget.selectedIndex,
@@ -232,17 +233,24 @@ class _GlassRailState extends State<GlassRail>
                 .clamp(inset, bounds.maxHeight - height - inset);
             final spark =
                 (cursor.dx / bounds.maxWidth * 2 - 1).clamp(-.84, .84);
-            return Stack(children: [
+            // Translate the existing layer instead of repositioning the
+            // Stack child (layout) and applying a permanent opacity layer.
+            return Stack(clipBehavior: Clip.none, children: [
               Positioned(
-                top: top,
+                top: 0,
                 left: inset,
                 width: width,
                 height: height,
-                child: Opacity(
-                  opacity: _fade.value * .94,
-                  child: CustomPaint(
-                    key: const ValueKey('garden-rail-lens'),
-                    painter: _GlassHighlight(spark),
+                child: Transform.translate(
+                  offset: Offset(0, top),
+                  child: FadeTransition(
+                    opacity: _fade,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        key: const ValueKey('garden-rail-lens'),
+                        painter: _GlassHighlight(spark),
+                      ),
+                    ),
                   ),
                 ),
               ),

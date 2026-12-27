@@ -12,9 +12,6 @@ abstract final class GardenTheme {
   static const gold = Color(0xffffdb86);
   static const secondaryText = Color(0xefffffff);
   static const _border = BorderSide(color: Color(0x45ffffff));
-  static const _shadow = [
-    Shadow(color: Color(0x49131626), blurRadius: 4, offset: Offset(0, 1))
-  ];
 
   static ThemeData _build(Brightness brightness) {
     final night = brightness == Brightness.dark;
@@ -69,16 +66,15 @@ abstract final class GardenTheme {
           fontWeight: FontWeight.w700,
           height: 1.32,
           letterSpacing: .1,
-          shadows: _shadow,
         );
     final text = type.copyWith(
       headlineSmall: heading(type.headlineSmall, 23),
       titleLarge: heading(type.titleLarge, 21),
       titleMedium: heading(type.titleMedium, 17),
       titleSmall: heading(type.titleSmall, 15),
-      bodyMedium: type.bodyMedium!.copyWith(height: 1.45, shadows: _shadow),
-      bodySmall: type.bodySmall!.copyWith(
-          color: secondaryText, fontSize: 13, height: 1.4, shadows: _shadow),
+      bodyMedium: type.bodyMedium!.copyWith(height: 1.45),
+      bodySmall: type.bodySmall!
+          .copyWith(color: secondaryText, fontSize: 13, height: 1.4),
     );
     const shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(24)),

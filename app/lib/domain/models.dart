@@ -324,6 +324,36 @@ class FocusSession {
   }
 }
 
+/// Edges in the original local copy, relative to its width and height.
+typedef WallpaperCrop = ({
+  double left,
+  double top,
+  double right,
+  double bottom,
+  bool free
+});
+
+WallpaperCrop? _readCrop(Object? value) {
+  if (value
+      case {'left': num l, 'top': num t, 'right': num r, 'bottom': num b}) {
+    if (l >= 0 &&
+        t >= 0 &&
+        r <= 1 &&
+        b <= 1 &&
+        r - l >= .000001 &&
+        b - t >= .000001) {
+      return (
+        left: l.toDouble(),
+        top: t.toDouble(),
+        right: r.toDouble(),
+        bottom: b.toDouble(),
+        free: value['free'] == true
+      );
+    }
+  }
+  return null;
+}
+
 class Settings {
   static const defaultCardTransparency = .52;
   static const defaultGlassBlur = 15.0;
@@ -333,6 +363,7 @@ class Settings {
   final int focus, shortBreak, longBreak;
   final String theme;
   final String? backgroundPath;
+  final WallpaperCrop? backgroundCrop;
   final double backgroundOpacity;
   final double cardTransparency;
   final double glassBlur;
@@ -358,6 +389,7 @@ class Settings {
       this.longBreak = 15,
       this.theme = 'system',
       this.backgroundPath,
+      this.backgroundCrop,
       this.backgroundOpacity = .2,
       this.cardTransparency = defaultCardTransparency,
       this.glassBlur = defaultGlassBlur,
@@ -373,6 +405,14 @@ class Settings {
         'longBreak': longBreak,
         'theme': theme,
         'backgroundPath': backgroundPath,
+        if (backgroundCrop case final crop? when backgroundPath != null)
+          'backgroundCrop': {
+            'left': crop.left,
+            'top': crop.top,
+            'right': crop.right,
+            'bottom': crop.bottom,
+            'free': crop.free,
+          },
         'backgroundOpacity': backgroundOpacity,
         'cardTransparency': cardTransparency,
         'glassBlur': glassBlur,
@@ -389,6 +429,8 @@ class Settings {
       longBreak: j['longBreak'] as int,
       theme: j['theme'] as String,
       backgroundPath: j['backgroundPath'] as String?,
+      backgroundCrop:
+          j['backgroundPath'] == null ? null : _readCrop(j['backgroundCrop']),
       backgroundOpacity: ((j['backgroundOpacity'] as num?)?.toDouble() ?? .2)
           .clamp(.05, 1.0)
           .toDouble(),

@@ -203,7 +203,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage> {
             onPressed: editName,
             icon: const Icon(Icons.create_new_folder_outlined))
       ]);
-  List<Widget> get contents {
+  List<Widget> get playerHeader {
     final theme = Theme.of(context);
     final hint = theme.textTheme.bodySmall
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
@@ -241,48 +241,82 @@ class _MusicLibraryPageState extends State<MusicLibraryPage> {
         const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text('这个歌单还没有歌曲。点击“添加文件”，导入 MP3、FLAC、WAV、M4A、OGG 或 AAC。')),
-      for (final (index, track) in c.tracks.indexed) ...[
-        if (index > 0) const Divider(height: 1),
-        ListTile(
-            key: ValueKey('song-${c.currentPlaylist.id}-${track['id']}'),
-            contentPadding: EdgeInsets.zero,
-            horizontalTitleGap: 10,
-            minLeadingWidth: 24,
-            selected: index == c.trackIndex && c.playing,
-            leading: Icon(index == c.trackIndex && c.playing
-                ? Icons.graphic_eq
-                : Icons.music_note_outlined),
-            title: Text(track['name'] as String,
-                maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text(track['path'] as String,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () => c.perform(() => c.music('select', index)),
-            trailing: PopupMenuButton<String>(
-                key: ValueKey('song-menu-${track['id']}'),
-                tooltip: '歌曲选项',
-                onSelected: (action) {
-                  if (action == 'remove') {
-                    c.perform(() => c.removeTrack(
-                        c.currentPlaylist.id, track['id'] as String));
-                  } else {
-                    transfer(track, copy: action == 'copy');
-                  }
-                },
-                itemBuilder: (_) => [
-                      PopupMenuItem(
-                          value: 'move',
-                          enabled: c.playlists.length > 1,
-                          child: const Text('移动到歌单')),
-                      PopupMenuItem(
-                          value: 'copy',
-                          enabled: c.playlists.length > 1,
-                          child: const Text('复制到歌单')),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(
-                          value: 'remove', child: Text('从当前歌单移除')),
-                    ])),
-      ],
     ];
+  }
+
+  Widget songRow(MusicPlaylist playlist, int index) {
+    final track = playlist.tracks[index];
+    return ListTile(
+        key: ValueKey('song-${playlist.id}-${track['id']}'),
+        contentPadding: EdgeInsets.zero,
+        horizontalTitleGap: 10,
+        minLeadingWidth: 24,
+        selected: index == c.trackIndex && c.playing,
+        leading: Icon(index == c.trackIndex && c.playing
+            ? Icons.graphic_eq
+            : Icons.music_note_outlined),
+        title: Text(track['name'] as String,
+            maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text(track['path'] as String,
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: () => c.perform(() => c.music('select', index)),
+        trailing: PopupMenuButton<String>(
+            key: ValueKey('song-menu-${track['id']}'),
+            tooltip: '歌曲选项',
+            onSelected: (action) {
+              if (action == 'remove') {
+                c.perform(
+                    () => c.removeTrack(playlist.id, track['id'] as String));
+              } else {
+                transfer(track, copy: action == 'copy');
+              }
+            },
+            itemBuilder: (_) => [
+                  PopupMenuItem(
+                      value: 'move',
+                      enabled: c.playlists.length > 1,
+                      child: const Text('移动到歌单')),
+                  PopupMenuItem(
+                      value: 'copy',
+                      enabled: c.playlists.length > 1,
+                      child: const Text('复制到歌单')),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(value: 'remove', child: Text('从当前歌单移除')),
+                ]));
+  }
+
+  Widget songList(bool wide) {
+    // Keep the builder and its item count on the same playlist while an
+    // asynchronous queue change is in progress.
+    final playlist = c.currentPlaylist;
+    final count = playlist.tracks.length;
+    final header = [
+      if (!wide) ...[
+        folderHeader,
+        const SizedBox(height: 6),
+        SizedBox(
+            height: 68 + MediaQuery.textScalerOf(context).scale(47),
+            child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: c.playlists.length,
+                separatorBuilder: (_, index) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => SizedBox(
+                    width: 176, child: folder(c.playlists[i], compact: true)))),
+        const SizedBox(height: 16),
+      ],
+      ...playerHeader,
+    ];
+    return ListView.builder(
+        primary: false,
+        padding: EdgeInsets.all(wide ? 20 : 14),
+        itemCount: header.length + (count == 0 ? 0 : count * 2 - 1),
+        itemBuilder: (_, i) {
+          if (i < header.length) return header[i];
+          final row = i - header.length;
+          return row.isEven
+              ? songRow(playlist, row ~/ 2)
+              : const Divider(height: 1);
+        });
   }
 
   @override
@@ -314,32 +348,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage> {
                                 ]))),
                         const SizedBox(width: 16),
                       ],
-                      Expanded(
-                          child: GlassPanel(
-                              child: ListView(
-                                  primary: false,
-                                  padding: EdgeInsets.all(wide ? 20 : 14),
-                                  children: [
-                            if (!wide) ...[
-                              folderHeader,
-                              const SizedBox(height: 6),
-                              SizedBox(
-                                  height: 68 +
-                                      MediaQuery.textScalerOf(context)
-                                          .scale(47),
-                                  child: ListView.separated(
-                                      scrollDirection: Axis.horizontal,
-                                      itemCount: c.playlists.length,
-                                      separatorBuilder: (_, index) =>
-                                          const SizedBox(width: 8),
-                                      itemBuilder: (_, i) => SizedBox(
-                                          width: 176,
-                                          child: folder(c.playlists[i],
-                                              compact: true)))),
-                              const SizedBox(height: 16),
-                            ],
-                            ...contents,
-                          ]))),
+                      Expanded(child: GlassPanel(child: songList(wide))),
                     ]));
           }));
 }

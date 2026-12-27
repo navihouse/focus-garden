@@ -35,6 +35,8 @@
 **/*.ogg
 **/*.aac
 **/cookies/
+**/chaoxing-edge-profile/
+**/mooc-edge-profile/
 **/automation-runs/
 **/todos.json
 **/todos.md

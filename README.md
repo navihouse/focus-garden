@@ -4,20 +4,20 @@
 
 专注花园是一款面向 Windows 与 Android 的离线番茄钟。你可以围绕任务计时、播放已保存的本地音乐，再用周报、月报和年报回顾投入情况。无需注册账号，两端通过备份文件手动合并记录。
 
-**专注花园 2.0（2.0.0，构建号 28），适用于 Windows 和 Android。** 桌面侧栏新增随鼠标滑动的玻璃高亮框，六个页面都可以调节磨砂强度和透明度。
+**专注花园 2.0 第二版（2.0.0，构建号 28）** 支持在 Windows 和 Android 上裁剪背景图片。Windows 版可分别通过 Edge 登录学习通和中国大学MOOC，并优化了鼠标跟随、滚动和页面切换。
 
 [下载与安装](#下载与安装) · [快速上手](#快速上手) · [功能亮点](#功能亮点) · [常用操作](#常用操作) · [更新历史](#更新历史)
 
 ## 下载与安装
 
-[2.0.0 发布页](https://github.com/navihouse/focus-garden/releases/tag/v2.0.0) · [完整使用说明](app/README.md)
+[2.0 第二版发布页](https://github.com/navihouse/focus-garden/releases/tag/v2.0.0-r2) · [完整使用说明](app/README.md)
 
 | 平台或用途 | 下载文件 | 使用方法 |
 | --- | --- | --- |
-| Windows 10 / 11，64 位 | [下载 Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-Windows-x64.zip) | **完整解压**后运行 `focus_garden.exe`，保留同目录的 DLL 和 `data` 文件夹 |
-| Android 8.0 及以上 | [下载 Android APK](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-Android.apk) | 在手机上打开 APK，首次安装按提示操作，已有官方版本可选择“更新” |
-| 源码 | [下载源码包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-source.zip) | 解压后查看 [构建说明](app/scripts/README.md) |
-| 完整性校验 | [下载 SHA-256 校验文件](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-SHA256SUMS.txt) | 将下载文件的 SHA-256 与清单中同名条目核对 |
+| Windows 10 / 11，64 位 | [下载 Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-Windows-x64.zip) | **完整解压**后运行 `focus_garden.exe`，保留同目录的 DLL 和 `data` 文件夹 |
+| Android 8.0 及以上 | [下载 Android APK](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-Android.apk) | 在手机上打开 APK，首次安装按提示操作，已有官方版本可选择“更新” |
+| 源码 | [下载源码包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-source.zip) | 解压后查看 [构建说明](app/scripts/README.md) |
+| 完整性校验 | [下载 SHA-256 校验文件](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-SHA256SUMS.txt) | 将下载文件的 SHA-256 与清单中同名条目核对 |
 
 **从旧版升级**时，Windows 先在旧版系统托盘右键选择“保存并退出”，再从新解压的目录启动。Android 直接覆盖安装可保留本机数据。若打算卸载或清除应用数据，请先导出任务和专注记录备份，并自行保留音乐原文件。
 
@@ -84,14 +84,20 @@ Android 首次使用时，在专注页点击“开启提醒权限”，按提示
 
 定时功能在软件打开或托盘运行时执行。完全退出时不运行；重新打开后补发当天已经到时间的摘要，每天一封，不为关闭期间的每一天逐日补发。摘要与采集均默认关闭。若希望摘要包含当天新采集的任务，先完成采集再生成摘要。
 
-**Windows 设置采集：**
+**Windows 采集设置**
 
-打开 Windows 的 AUTO → 学习平台采集 → 配置采集，勾选「中国大学MOOC」和「使用 Edge 登录 MOOC」。保存后点击「登录中国大学MOOC」，在专用窗口登录并确认能看到自己的课程。关闭该窗口后点击「立即采集」。每日采集会复用这份本地会话，平台要求验证时再次点击登录。此模式使用内置采集脚本，学习通仍使用自己的 Cookie 文件。电脑需安装 Microsoft Edge，所选 Python 需安装 `requests` 和 `playwright`（`python -m pip install requests playwright`）。
+Windows 版可以分别为学习通和中国大学MOOC启用 Edge 登录。电脑需要安装 Microsoft Edge，所选 Python 需要 `requests` 和 `playwright`。若缺少依赖，可在该 Python 环境中运行 `python -m pip install requests playwright`。
 
-使用 Cookie 文件时：
+1. 进入「AUTO → 学习平台采集 → 配置采集」，勾选需要的平台，打开对应的「使用 Edge 登录学习通」或「使用 Edge 登录 MOOC」，然后保存。
+2. 回到采集页，点击「登录学习通」或「登录中国大学MOOC」。在各自的专用窗口中完成官方登录，确认能看到自己的课程后关闭窗口。
+3. 点「立即采集」。确认结果后可开启每日自动采集。平台要求重新验证时，只需重新登录提示中的平台，再点「立即采集」。另一个平台成功获取的任务仍可导入。
+
+使用 Edge 的平台无需提供 Cookie 文件。两个平台分别在本机的专用浏览器目录中保留登录状态，可能包含网站的 Cookie。平台可以随时结束登录。不要分享这些目录。若要退出平台账号，请在对应的登录窗口中使用网站的退出功能。开启任一 Edge 选项后，两边都由内置脚本采集。另一个平台仍可使用自己的 Cookie 文件。
+
+**使用 Cookie 文件采集**
 
 1. 打开 AUTO →“学习平台采集”→“配置采集”，选择 Python 程序、采集脚本和需要的平台。Python 须已安装 `requests`（可用 `python -m pip install requests` 安装）。
-2. 使用已有脚本 `D:\Pomodoro Technique\study-scraper\study_scraper.py`；安装包也附带同一份脚本，移动到其他电脑时默认使用内置副本，可另选脚本。
+2. 可以选择已有采集脚本，或使用安装包内置的脚本。
 3. 在浏览器登录自己的学习平台，将请求中的 Cookie 内容保存为本机文本文件，分别选择学习通、MOOC Cookie 文件。只填写所选平台；Cookie 属于登录凭据，请自行保管，无需发送给他人或提交到仓库。可沿用原脚本的 `cookies/chaoxing.txt` 和 `cookies/icourse163.txt`。
 4. 选择新任务保存的分组，保存后先点“立即采集”。结果显示新增、更新和保留数量；作业、考试、测验 / 测试按课程归类，备注包含来源和原任务链接，有截止时间的保留到秒。
 5. 开启每日采集并选择时间（默认 07:30）。软件打开或托盘运行时执行，重开后补跑当天已到时间的采集；一次运行尚未结束时不重复启动。失败会提示原因，当天可手动重试，下一天继续定时执行。
@@ -171,6 +177,10 @@ Windows 关闭系统透明效果或启用高对比度时，小窗使用深灰实
 - **卡片透明度**可调至 0%–100%。0% 时底色完全不透明，100% 时去掉底色，保留白字下方的暗色衬底。
 - **恢复默认**将磨砂强度调回 15 px，卡片透明度调回 52%。保存后生效。Windows 置顶小窗的透明度单独设置。
 
+在「设置 → 自定义背景」中选图后，拖动选框移动取景范围，拖动四角调整大小。也可以用滚轮、双指或滑块缩放。「窗口比例」适配当前应用窗口，「自由裁剪」可分别改变选框的宽高。窗口与选区比例不同时，图片会居中填满窗口，边缘可能被裁掉。点「预览」查看实际效果，再点「返回裁剪 → 应用裁剪」，最后保存设置。
+
+点击缩略图或「重新裁剪」可再次调整。应用只记录裁剪范围，保留完整的本机图片副本。点「重置」回到居中的窗口比例。取消裁剪或取消设置都不会改变原先保存的背景。
+
 可选用 20 MB 以内的静态 JPG、JPEG、PNG 或 WebP。应用会保存本地副本，删除原图不影响背景。首次选择图片时可见度为 100%，可以单独调整。移除图片并保存后恢复默认山景，玻璃设置保持不变。图片和设备设置不随任务备份传输。
 
 ## 怎样看懂统计
@@ -233,6 +243,12 @@ Windows 关闭系统透明效果或启用高对比度时，小窗使用深灰实
 ## 更新历史
 
 以下按新到旧整理。1.5.0 起可查看对应 GitHub Release；更早版本依据 Git 提交与当时交付记录整理，历史版本是否可下载以 [Releases 列表](https://github.com/navihouse/focus-garden/releases) 为准。
+
+### [2.0 第二版](https://github.com/navihouse/focus-garden/releases/tag/v2.0.0-r2) · 背景裁剪与学习平台登录
+
+- 选择背景后可按窗口比例取景，也可自由调整选框。支持滚轮、双指和滑块缩放、全屏预览及重新裁剪。
+- Windows 支持分别使用专用 Edge 窗口登录学习通和中国大学MOOC。无需手动复制 Cookie，平台要求验证时仍需重新登录。一个平台登录过期时，另一个平台成功采集的任务仍可导入。
+- 优化桌面玻璃背景、侧栏跟随、倒计时刷新和长列表绘制。应用版本沿用 2.0.0，构建号 28。
 
 ### [2.0.0](https://github.com/navihouse/focus-garden/releases/tag/v2.0.0) · 2026-12-12
 

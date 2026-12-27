@@ -13,6 +13,7 @@ class GlassSettings extends StatelessWidget {
     super.key,
     required this.theme,
     required this.background,
+    this.crop,
     required this.imageOpacity,
     required this.transparency,
     required this.blur,
@@ -21,6 +22,7 @@ class GlassSettings extends StatelessWidget {
 
   final String theme;
   final String? background;
+  final WallpaperCrop? crop;
   final double imageOpacity, transparency, blur;
   final void Function(double transparency, double blur) onChanged;
 
@@ -58,6 +60,7 @@ class GlassSettings extends StatelessWidget {
             data: previewTheme,
             child: AppBackground(
               path: background,
+              crop: crop,
               opacity: imageOpacity,
               cardTransparency: transparency,
               glassBlur: blur,

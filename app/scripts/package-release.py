@@ -54,6 +54,7 @@ if options.include_android:
     shutil.copy2(apk, output / f'FocusGarden-{version}-Android.apk')
 
 excluded_dirs = {'.git', '.dart_tool', '.gradle', '.kotlin', '.idea', 'build', 'ephemeral', '.plugin_symlinks', '.cxx', 'captures', 'cookies', 'automation-runs', '__pycache__'}
+excluded_dirs.update({'chaoxing-edge-profile', 'mooc-edge-profile'})
 excluded_files = {'local.properties', 'key.properties', '.flutter-plugins-dependencies', '.flutter-plugins', 'todos.json', 'todos.md'}
 def omit(relative):
     return bool(set(relative.parts) & excluded_dirs) or relative.name in excluded_files or relative.suffix in {'.jks', '.keystore', '.iml', '.db', '.sqlite', '.log', '.pyc', '.pyo'}

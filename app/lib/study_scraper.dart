@@ -10,10 +10,21 @@ import 'domain/reports.dart';
 
 const scraperPlatforms = {'chaoxing': '学习通', 'icourse163': '中国大学MOOC'};
 
-String moocEdgeProfile(Directory data) =>
-    p.join(data.path, 'mooc-edge-profile');
+enum StudyLogin {
+  chaoxing('chaoxing', 'chaoxing-edge-profile', 'https://i.chaoxing.com/base'),
+  mooc('icourse163', 'mooc-edge-profile', 'https://www.icourse163.org/');
 
-Future<void> openMoocLogin(Directory data) async {
+  const StudyLogin(this.platform, this.folder, this.url);
+  final String platform, folder, url;
+  String get label => scraperPlatforms[platform]!;
+  String profile(Directory data) => p.join(data.path, folder);
+  bool enabled(AutomationSettings settings) => switch (this) {
+        chaoxing => settings.chaoxing && settings.chaoxingEdge,
+        mooc => settings.mooc && settings.moocEdge,
+      };
+}
+
+Future<void> openStudyLogin(Directory data, StudyLogin login) async {
   for (final base in ['ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA']) {
     final root = Platform.environment[base];
     if (root == null) continue;
@@ -23,11 +34,11 @@ Future<void> openMoocLogin(Directory data) async {
     await Process.start(
         executable,
         [
-          '--user-data-dir=${moocEdgeProfile(data)}',
+          '--user-data-dir=${login.profile(data)}',
           '--no-first-run',
           '--disable-background-mode',
           '--new-window',
-          'https://www.icourse163.org/',
+          login.url,
         ],
         mode: ProcessStartMode.detached);
     return;
@@ -35,13 +46,17 @@ Future<void> openMoocLogin(Directory data) async {
   throw const FormatException('未找到 Microsoft Edge，请先安装 Edge。');
 }
 
-const _edgeMessages = {
-  'edge_login': '请点击「登录中国大学MOOC」，登录后关闭专用 Edge 窗口，再立即采集。',
-  'edge_dependency': '请为配置的 Python 安装浏览器依赖：python -m pip install playwright。',
-  'edge_launch': '无法启动专用 Edge。请关闭登录窗口，并确认已安装 Microsoft Edge。',
-  'edge_network': '无法连接中国大学MOOC，请检查网络后重试。',
-  'edge_check': '未能读取课程，请在专用 Edge 中确认账号及选课情况后重试。',
-};
+String? _recoveryMessage(String name, Object? code) => switch (code) {
+      'edge_login' => '请点击「登录$name」，完成验证后关闭专用 Edge 窗口，再点「立即采集」。',
+      'edge_dependency' => '请使用配置的 Python 运行 python -m pip install playwright。',
+      'edge_launch' => '无法启动$name专用窗口。请关闭登录窗口，确认已安装 Microsoft Edge。',
+      'edge_network' => '无法连接$name，请检查网络后重试。',
+      'edge_check' => '未能读取$name课程，请在「登录$name」中确认账号及选课情况。',
+      'cookie_login' ||
+      '缺少 Cookie 文件' =>
+        '请更新$name的 Cookie 文件，或在「配置采集」中改用 Edge 登录。',
+      _ => null,
+    };
 
 DateTime scraperTime(String value) {
   final match = RegExp(
@@ -145,7 +160,7 @@ class ScrapePayload {
     }
     final successful = <String>{}, incomplete = <String>[];
     final seenPlatforms = <String>{};
-    var recovery = '';
+    final hints = <String>{};
     for (final value in data['sources'] as List) {
       final source = asJson(value), platform = source['platform'];
       if (!scraperPlatforms.containsKey(platform) ||
@@ -154,11 +169,10 @@ class ScrapePayload {
         throw const FormatException('采集平台信息无效');
       }
       if (source['ok'] == true) successful.add(platform);
-      if (platform == 'icourse163' && source['ok'] == false) {
+      if (source['ok'] == false) {
         for (final warning in source['warnings'] as List? ?? []) {
-          if (_edgeMessages.containsKey(warning)) {
-            recovery = _edgeMessages[warning]!;
-          }
+          final hint = _recoveryMessage(scraperPlatforms[platform]!, warning);
+          if (hint != null) hints.add(hint);
         }
       }
       if (source['ok'] != true ||
@@ -166,6 +180,7 @@ class ScrapePayload {
         incomplete.add(scraperPlatforms[platform]!);
       }
     }
+    final recovery = hints.join('\n');
     if (successful.isEmpty) {
       throw FormatException(
           recovery.isEmpty ? '采集平台均未成功，请检查登录状态和网络' : recovery);
@@ -257,8 +272,11 @@ abstract class StudyScraperRunner {
 }
 
 class PythonStudyScraperRunner implements StudyScraperRunner {
-  final String bundledScript, edgeProfile;
-  PythonStudyScraperRunner({this.bundledScript = '', this.edgeProfile = ''});
+  final String bundledScript, edgeProfile, chaoxingProfile;
+  PythonStudyScraperRunner(
+      {this.bundledScript = '',
+      this.edgeProfile = '',
+      this.chaoxingProfile = ''});
   Process? _process;
   bool _cancelled = false;
   @override
@@ -268,17 +286,27 @@ class PythonStudyScraperRunner implements StudyScraperRunner {
     if (!settings.chaoxing && !settings.mooc) {
       throw const FormatException('请先选择学习通或中国大学MOOC');
     }
-    final useEdge = settings.mooc && settings.moocEdge;
+    final cxEdge = StudyLogin.chaoxing.enabled(settings);
+    final moocEdge = StudyLogin.mooc.enabled(settings);
+    final useEdge = cxEdge || moocEdge;
+    if ((cxEdge && chaoxingProfile.isEmpty) ||
+        (moocEdge && edgeProfile.isEmpty) ||
+        (cxEdge && moocEdge && p.equals(chaoxingProfile, edgeProfile))) {
+      throw const FormatException('请为两个学习平台分配独立的 Edge 登录目录。');
+    }
     final script = useEdge ? bundledScript : settings.scriptPath;
     if (script.isEmpty || !await File(script).exists()) {
       throw const FormatException('找不到采集脚本，请在 AUTO 中重新选择');
     }
-    for (final path in [
-      if (settings.chaoxing && !useEdge) settings.chaoxingCookiePath,
-      if (settings.mooc && !useEdge) settings.moocCookiePath,
-    ]) {
-      if (path.isEmpty || !await File(path).exists()) {
-        throw const FormatException('请先配置所选平台的 Cookie 文件');
+    // A missing file in mixed mode must not block the other platform.
+    if (!useEdge) {
+      for (final path in [
+        if (settings.chaoxing) settings.chaoxingCookiePath,
+        if (settings.mooc) settings.moocCookiePath,
+      ]) {
+        if (path.isEmpty || !await File(path).exists()) {
+          throw const FormatException('请先配置所选平台的 Cookie 文件');
+        }
       }
     }
     if (_cancelled) throw const FormatException('采集已取消');
@@ -295,12 +323,17 @@ class PythonStudyScraperRunner implements StudyScraperRunner {
             script,
             '--source',
             source,
-            '--chaoxing-cookie',
-            settings.chaoxingCookiePath,
-            if (useEdge) ...[
+            if (cxEdge) ...[
+              '--chaoxing-edge-profile',
+              chaoxingProfile
+            ] else if (settings.chaoxing) ...[
+              '--chaoxing-cookie',
+              settings.chaoxingCookiePath
+            ],
+            if (moocEdge) ...[
               '--icourse-edge-profile',
               edgeProfile
-            ] else ...[
+            ] else if (settings.mooc) ...[
               '--icourse163-cookie',
               settings.moocCookiePath
             ],
@@ -331,8 +364,7 @@ class PythonStudyScraperRunner implements StudyScraperRunner {
       if (_cancelled) throw const FormatException('采集已取消');
       if (exit != 0) {
         if (exit == 2 && useEdge) {
-          throw const FormatException(
-              '采集失败，请检查网络，在「登录中国大学MOOC」确认登录；同时采集学习通时，也请检查其 Cookie 文件。');
+          throw const FormatException('采集失败，请确认所选平台已登录，关闭专用 Edge 窗口并检查网络。');
         }
         throw FormatException(exit == 2
             ? '采集未成功，请检查 Cookie 是否过期、所选平台和网络'

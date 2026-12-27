@@ -112,6 +112,71 @@ out=pathlib.Path(a.out_dir); out.mkdir(parents=True, exist_ok=True)
             .having((e) => e.message, 'recovery', contains('登录中国大学MOOC'))));
   });
 
+  test('dedicated profiles support both platforms and mixed mode', () async {
+    final cx = StudyLogin.chaoxing.profile(root);
+    final mooc = StudyLogin.mooc.profile(root);
+    expect(cx, isNot(mooc));
+    expect(AutomationSettings.fromJson({'moocEdge': true}).chaoxingEdge, false);
+    runner = PythonStudyScraperRunner(
+        bundledScript: config.scriptPath,
+        edgeProfile: mooc,
+        chaoxingProfile: cx);
+    final script = File(config.scriptPath);
+    final fixture =
+        (await script.readAsString()).replaceAll('a=p.parse_args()', '''
+p.add_argument('--chaoxing-edge-profile')
+p.add_argument('--icourse-edge-profile')
+a=p.parse_args()''').replaceAll("a.source=='chaoxing' and pathlib.Path(a.chaoxing_cookie).is_file()", "a.source=='all' and a.chaoxing_edge_profile==${jsonEncode(cx)} and a.chaoxing_cookie is None");
+    await script.writeAsString('''$fixture
+assert a.icourse_edge_profile==${jsonEncode(mooc)} and a.icourse163_cookie is None
+''');
+    final both = config.copyWith({
+      'mooc': true,
+      'moocEdge': true,
+      'chaoxingEdge': true,
+      'scriptPath': '',
+      'chaoxingCookiePath': 'unavailable',
+      'moocCookiePath': 'unavailable'
+    });
+    expect((await runner.run(both, Directory('${root.path}/dual'))).assignments,
+        hasLength(1));
+    await script.writeAsString('''$fixture
+assert a.icourse_edge_profile is None and a.icourse163_cookie=='unavailable'
+''');
+    expect(
+        (await runner.run(both.copyWith({'moocEdge': false}),
+                Directory('${root.path}/mix')))
+            .assignments,
+        hasLength(1));
+  });
+
+  test('dual expiry names each platform and keeps successful tasks', () {
+    final data = jsonDecode(payload) as Map<String, dynamic>;
+    final expired = {
+      'platform': 'chaoxing',
+      'ok': false,
+      'warnings': ['edge_login']
+    };
+    data['sources'] = [
+      expired,
+      {'platform': 'icourse163', 'ok': true}
+    ];
+    data['todos'] = [
+      {...studyFixture(), 'platform': 'icourse163'}
+    ];
+    final partial = ScrapePayload.parse(jsonEncode(data));
+    expect(partial.recovery, contains('登录学习通'));
+    expect(partial.assignments.single.platform, 'icourse163');
+    data['sources'] = [
+      expired,
+      {...expired, 'platform': 'icourse163'}
+    ];
+    expect(
+        () => ScrapePayload.parse(jsonEncode(data)),
+        throwsA(isA<FormatException>().having((e) => e.message, 'recovery',
+            allOf(contains('登录学习通'), contains('登录中国大学MOOC')))));
+  });
+
   test('failed process cannot import an otherwise valid result', () async {
     await File(config.scriptPath)
         .writeAsString('\nsys.exit(2)\n', mode: FileMode.append);

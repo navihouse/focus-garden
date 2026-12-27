@@ -22,6 +22,7 @@ import 'app_background.dart';
 import 'garden_theme.dart';
 import 'glass_rail.dart';
 import 'glass_settings.dart';
+import 'wallpaper_crop.dart';
 import 'hotkey_editor.dart';
 import 'domain/hotkey.dart';
 import 'data/backup.dart';
@@ -91,14 +92,20 @@ class _FocusAppState extends State<FocusApp>
     final check = ++_windowCheck;
     final visible =
         await windowManager.isVisible() && !await windowManager.isMinimized();
-    if (check == _windowCheck) _setForeground(visible);
+    if (mounted && check == _windowCheck) {
+      c.setDialVisible(visible);
+      _setForeground(visible);
+    }
   }
 
   @override
   void onWindowEvent(String eventName) {
     // ShowWindowAsync can finish after the first frame or tray callback.
     if (eventName == 'show') unawaited(_checkWindow());
-    if (eventName == 'hide') onWindowBlur();
+    if (eventName == 'hide') {
+      c.setDialVisible(false);
+      onWindowBlur();
+    }
   }
 
   @override
@@ -155,12 +162,14 @@ class _FocusAppState extends State<FocusApp>
 
   @override
   void onWindowMinimize() {
+    c.setDialVisible(false);
     onWindowBlur();
     windowManager.hide();
   }
 
   @override
   void onWindowClose() {
+    c.setDialVisible(false);
     onWindowBlur();
     windowManager.hide();
   }
@@ -197,6 +206,8 @@ class _FocusAppState extends State<FocusApp>
     // tray window is an opening even when Windows denies keyboard activation.
     if (!Platform.isWindows) {
       _setForeground(state == AppLifecycleState.resumed);
+      c.setDialVisible(state == AppLifecycleState.resumed ||
+          state == AppLifecycleState.inactive);
     }
     if (state == AppLifecycleState.resumed && c.android) {
       c.perform(() async {
@@ -378,6 +389,8 @@ class _HomeState extends State<Home> {
     };
     return AppBackground(
         path: c.settings.backgroundPath,
+        crop: c.settings.backgroundCrop,
+        cacheBlur: Platform.isWindows && wide,
         opacity: c.settings.backgroundOpacity,
         cardTransparency: c.settings.cardTransparency,
         glassBlur: c.settings.glassBlur,
@@ -496,8 +509,10 @@ class _HomeState extends State<Home> {
 
   Future<void> previewBackground() => showDialog<void>(
       context: context,
+      useSafeArea: false,
       builder: (ctx) => AppBackground(
           path: c.settings.backgroundPath,
+          crop: c.settings.backgroundCrop,
           opacity: c.settings.backgroundOpacity,
           cardTransparency: c.settings.cardTransparency,
           glassBlur: c.settings.glassBlur,
@@ -527,7 +542,13 @@ class _HomeState extends State<Home> {
         ],
       );
 
-  Widget timerDial(BuildContext context, {bool compact = false}) {
+  Widget timerDial(BuildContext context, {bool compact = false}) =>
+      ListenableBuilder(
+          listenable: c.dialChanges,
+          builder: (context, _) => _dialFace(context, compact));
+
+  Widget _dialFace(BuildContext context, bool compact) {
+    final remaining = c.remainingMs;
     final colors = Theme.of(context).colorScheme;
     final pinned = c.focusPinned;
     final progressColor = pinned
@@ -571,7 +592,7 @@ class _HomeState extends State<Home> {
                   child: CircularProgressIndicator(
                       strokeWidth: 6,
                       strokeCap: StrokeCap.butt,
-                      value: (1 - c.remainingMs / math.max(1, c.durationMs))
+                      value: (1 - remaining / math.max(1, c.durationMs))
                           .clamp(0, 1),
                       backgroundColor: Colors.white24,
                       color: progressColor))),
@@ -591,19 +612,13 @@ class _HomeState extends State<Home> {
                     height: 78,
                     child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(clockText(c.remainingMs),
+                        child: Text(clockText(remaining),
                             style: TextStyle(
                                 fontSize: pinned ? 64 : 60,
                                 fontWeight: FontWeight.w700,
                                 color: Colors.white,
                                 letterSpacing: -1.6,
                                 height: 1.15,
-                                shadows: const [
-                                  Shadow(
-                                      blurRadius: 5,
-                                      offset: Offset(0, 2),
-                                      color: Colors.black38)
-                                ],
                                 fontFeatures: const [
                                   FontFeature.tabularFigures()
                                 ])))),
@@ -719,7 +734,7 @@ class _HomeState extends State<Home> {
     final now = DateTime.now().toUtc();
     final today = beijing(now);
     final day = dayKey(today);
-    final week = buildReport(c.sessions, ReportPeriod(PeriodKind.week, today));
+    final week = c.reportFor(ReportPeriod(PeriodKind.week, today));
     final todayMs = week.daily[day] ?? 0;
     final stats = Row(children: [
       metric('今日专注', '${minutes(todayMs)} 分钟'),
@@ -999,8 +1014,22 @@ class _HomeState extends State<Home> {
         }
       }
     }
-    slivers.add(
-        SliverList.list(children: [...taskGroups(focus: focus), ...after]));
+    final completed = c.tasks.where((t) => t.status == 'done').toList();
+    if (completed.isNotEmpty) {
+      final expanded = focus ? focusDoneExpanded : taskDoneExpanded;
+      slivers.add(SliverList.list(
+          children: completedHeader(focus, expanded, completed.length)));
+      if (expanded) {
+        completed.sort((a, b) {
+          final time = b.completionTime.compareTo(a.completionTime);
+          return time != 0 ? time : a.id.compareTo(b.id);
+        });
+        slivers.add(SliverList.builder(
+            itemCount: completed.length,
+            itemBuilder: (_, index) => taskCard(completed[index])));
+      }
+    }
+    if (after.isNotEmpty) slivers.add(SliverList.list(children: after));
     return GlassPanel(
         key: ValueKey(focus ? 'focus-task-panel' : 'all-task-panel'),
         margin: focus ? null : const EdgeInsets.fromLTRB(14, 0, 14, 14),
@@ -1102,44 +1131,34 @@ class _HomeState extends State<Home> {
                 child: Tooltip(message: '点击展开或收起，拖动调整分组顺序', child: header)));
   }
 
-  List<Widget> taskGroups({required bool focus}) {
-    final completed = c.tasks.where((t) => t.status == 'done').toList()
-      ..sort((a, b) {
-        final time = b.completionTime.compareTo(a.completionTime);
-        return time != 0 ? time : a.id.compareTo(b.id);
-      });
-    final expanded = focus ? focusDoneExpanded : taskDoneExpanded;
+  List<Widget> completedHeader(bool focus, bool expanded, int count) {
     return [
-      if (completed.isNotEmpty) ...[
-        const Divider(),
-        Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: ValueKey(focus ? 'completed-focus' : 'completed-tasks'),
-              style: TextButton.styleFrom(
-                  backgroundColor:
-                      Theme.of(context).colorScheme.surfaceContainerHigh),
-              onPressed: () => setState(() {
-                if (focus) {
-                  focusDoneExpanded = !focusDoneExpanded;
-                } else {
-                  taskDoneExpanded = !taskDoneExpanded;
-                }
-              }),
-              icon: Icon(expanded ? Icons.expand_more : Icons.chevron_right,
-                  size: 18),
-              label: Text('已完成 ${completed.length}'),
-            )),
-        const SizedBox(height: 10),
-        if (expanded) ...completed.map(taskCard),
-      ],
+      const Divider(),
+      Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: ValueKey(focus ? 'completed-focus' : 'completed-tasks'),
+            style: TextButton.styleFrom(
+                backgroundColor:
+                    Theme.of(context).colorScheme.surfaceContainerHigh),
+            onPressed: () => setState(() {
+              if (focus) {
+                focusDoneExpanded = !focusDoneExpanded;
+              } else {
+                taskDoneExpanded = !taskDoneExpanded;
+              }
+            }),
+            icon: Icon(expanded ? Icons.expand_more : Icons.chevron_right,
+                size: 18),
+            label: Text('已完成 $count'),
+          )),
+      const SizedBox(height: 10),
     ];
   }
 
   Widget taskCard(TaskItem t, {int? dragIndex, bool crossGroupDrag = false}) {
     final group = c.groups.where((g) => g.id == t.groupId).firstOrNull;
-    final records =
-        c.sessions.where((s) => s.taskId == t.id && s.includedInStatistics);
+    final totals = c.taskTotals(t.id);
     final menu = PopupMenuButton<String>(
         key: ValueKey('task-menu-${t.id}'),
         tooltip: '任务选项',
@@ -1163,7 +1182,7 @@ class _HomeState extends State<Home> {
     final done = t.status == 'done';
     final focus = page == 0;
     final colors = Theme.of(context).colorScheme;
-    final count = records.where((s) => s.completed).length;
+    final count = totals.completed;
     final deadline = taskDeadlineText(t);
     final due = t.due == null && t.dueAt == null
         ? '未设截止日期'
@@ -1175,7 +1194,7 @@ class _HomeState extends State<Home> {
         : [
             '${t.category.isEmpty ? "未分类" : t.category} · ${taskStatuses[t.status]}',
             if (t.due != null || t.dueAt != null) due,
-            '完成 $count / ${t.estimate} 个番茄 · ${minutes(records.fold(0, (n, s) => n + s.milliseconds))} 分钟',
+            '完成 $count / ${t.estimate} 个番茄 · ${minutes(totals.milliseconds)} 分钟',
             if (t.subtasks.isNotEmpty)
               '子任务 ${t.subtasks.where((s) => s.completed).length}/${t.subtasks.length} 完成',
           ].join(MediaQuery.sizeOf(context).width < 600 ? '\n' : '  ·  ');
@@ -1307,6 +1326,7 @@ class _HomeState extends State<Home> {
     };
     String theme = c.settings.theme;
     String? background = c.settings.backgroundPath;
+    WallpaperCrop? backgroundCrop = c.settings.backgroundCrop;
     double backgroundOpacity = c.settings.backgroundOpacity;
     double cardTransparency = c.settings.cardTransparency;
     double glassBlur = c.settings.glassBlur;
@@ -1322,6 +1342,67 @@ class _HomeState extends State<Home> {
     String? saveError;
     bool savingSettings = false;
     bool launchAtLogin = c.startupEnabled;
+
+    Future<void> editBackground(BuildContext ctx, StateSetter update,
+        {required bool pick}) async {
+      if (importingBackground || savingSettings) return;
+      FocusScope.of(ctx).unfocus();
+      update(() {
+        importingBackground = true;
+        backgroundError = null;
+      });
+      String? pending;
+      try {
+        if (pick) {
+          final files = await FilePicker.platform.pickFiles(
+              type: FileType.custom,
+              allowedExtensions: ['jpg', 'jpeg', 'png', 'webp']);
+          final source = files?.files.single.path;
+          if (source == null || dialogClosed || !ctx.mounted) return;
+          pending = await c.importBackground(source);
+        }
+        final path = pending ?? background;
+        if (path == null || dialogClosed || !ctx.mounted) return;
+        final opacity = background == null && c.settings.backgroundPath == null
+            ? 1.0
+            : backgroundOpacity;
+        final result = await showDialog<WallpaperCrop>(
+            context: ctx,
+            useSafeArea: false,
+            barrierDismissible: false,
+            builder: (_) => WallpaperCropDialog(
+                path: path,
+                initial: pick ? null : backgroundCrop,
+                legacy: !pick && backgroundCrop == null,
+                opacity: opacity,
+                theme: theme));
+        if (result == null || dialogClosed || !ctx.mounted) return;
+        if (pick) stagedBackgrounds.add(path);
+        pending = null;
+        final previous = background;
+        update(() {
+          background = path;
+          backgroundOpacity = opacity;
+          backgroundCrop = result;
+        });
+        if (previous != null &&
+            previous != path &&
+            stagedBackgrounds.remove(previous)) {
+          await c.discardUnusedBackground(previous);
+        }
+      } catch (_) {
+        if (!dialogClosed && ctx.mounted) {
+          update(() =>
+              backgroundError = '图片导入失败，请选择 20 MB 以内的静态 JPG、PNG 或 WebP 图片。');
+        }
+      } finally {
+        if (!dialogClosed && ctx.mounted) {
+          update(() => importingBackground = false);
+        }
+        if (pending != null) await c.discardUnusedBackground(pending);
+      }
+    }
+
     final route = DialogRoute<bool>(
         context: context,
         barrierDismissible: false,
@@ -1399,107 +1480,64 @@ class _HomeState extends State<Home> {
                                           alignment: Alignment.centerLeft,
                                           child: Text('自定义背景')),
                                       if (background != null)
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                              vertical: 10),
-                                          child: ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              child: SizedBox(
-                                                  height: 120,
-                                                  width: double.infinity,
-                                                  child: Image.file(
-                                                      File(background!),
-                                                      fit: BoxFit.cover,
-                                                      cacheWidth: 600,
-                                                      errorBuilder: (_, error,
-                                                              stack) =>
-                                                          const Center(
-                                                              child: Text(
-                                                                  '图片不可用，请重新选择'))))),
-                                        ),
-                                      Wrap(spacing: 8, children: [
-                                        OutlinedButton.icon(
-                                            key: const ValueKey(
-                                                'choose-background'),
-                                            onPressed: importingBackground
+                                        WallpaperThumbnail(
+                                            path: background!,
+                                            crop: backgroundCrop,
+                                            onEdit: importingBackground ||
+                                                    savingSettings
                                                 ? null
-                                                : () async {
-                                                    update(() {
-                                                      importingBackground =
-                                                          true;
-                                                      backgroundError = null;
-                                                    });
-                                                    try {
-                                                      final files = await FilePicker
-                                                          .platform
-                                                          .pickFiles(
-                                                              type: FileType
-                                                                  .custom,
-                                                              allowedExtensions: [
-                                                            'jpg',
-                                                            'jpeg',
-                                                            'png',
-                                                            'webp'
-                                                          ]);
-                                                      final source = files
-                                                          ?.files.single.path;
-                                                      if (source != null) {
-                                                        final path = await c
-                                                            .importBackground(
-                                                                source);
-                                                        if (dialogClosed ||
-                                                            !ctx.mounted) {
-                                                          await c
-                                                              .discardUnusedBackground(
-                                                                  path);
-                                                          return;
-                                                        }
-                                                        stagedBackgrounds
-                                                            .add(path);
-                                                        if (ctx.mounted) {
-                                                          update(() {
-                                                            if (background ==
-                                                                    null &&
-                                                                c.settings
-                                                                        .backgroundPath ==
-                                                                    null) {
-                                                              backgroundOpacity =
-                                                                  1;
-                                                            }
-                                                            background = path;
-                                                          });
-                                                        }
-                                                      }
-                                                    } catch (_) {
-                                                      if (ctx.mounted) {
-                                                        update(() =>
-                                                            backgroundError =
-                                                                '图片导入失败，请选择 20 MB 以内的静态 JPG、PNG 或 WebP 图片。');
-                                                      }
-                                                    } finally {
-                                                      if (ctx.mounted) {
-                                                        update(() =>
-                                                            importingBackground =
-                                                                false);
-                                                      }
-                                                    }
-                                                  },
-                                            icon: const Icon(Icons
-                                                .add_photo_alternate_outlined),
-                                            label: Text(importingBackground
-                                                ? '正在处理图片…'
-                                                : '选择背景图片')),
-                                        if (background != null)
-                                          TextButton(
-                                              key: const ValueKey(
-                                                  'remove-background'),
-                                              onPressed: importingBackground
-                                                  ? null
-                                                  : () => update(
-                                                      () => background = null),
-                                              child: const Text('移除背景')),
-                                      ]),
+                                                : () => editBackground(
+                                                    ctx, update,
+                                                    pick: false)),
+                                      Wrap(
+                                          spacing: 8,
+                                          alignment: WrapAlignment.center,
+                                          children: [
+                                            OutlinedButton.icon(
+                                                key: const ValueKey(
+                                                    'choose-background'),
+                                                onPressed:
+                                                    importingBackground ||
+                                                            savingSettings
+                                                        ? null
+                                                        : () => editBackground(
+                                                            ctx, update,
+                                                            pick: true),
+                                                icon: const Icon(Icons
+                                                    .add_photo_alternate_outlined),
+                                                label: Text(importingBackground
+                                                    ? '正在处理图片…'
+                                                    : '选择背景图片')),
+                                            if (background != null) ...[
+                                              TextButton.icon(
+                                                  key: const ValueKey(
+                                                      'crop-background'),
+                                                  onPressed:
+                                                      importingBackground ||
+                                                              savingSettings
+                                                          ? null
+                                                          : () =>
+                                                              editBackground(
+                                                                  ctx, update,
+                                                                  pick: false),
+                                                  icon: const Icon(Icons.crop),
+                                                  label: const Text('重新裁剪')),
+                                              TextButton(
+                                                  key: const ValueKey(
+                                                      'remove-background'),
+                                                  onPressed:
+                                                      importingBackground ||
+                                                              savingSettings
+                                                          ? null
+                                                          : () => update(() {
+                                                                background =
+                                                                    null;
+                                                                backgroundCrop =
+                                                                    null;
+                                                              }),
+                                                  child: const Text('移除背景')),
+                                            ],
+                                          ]),
                                       if (backgroundError != null)
                                         Text(backgroundError!,
                                             style: TextStyle(
@@ -1523,6 +1561,7 @@ class _HomeState extends State<Home> {
                                       GlassSettings(
                                           theme: theme,
                                           background: background,
+                                          crop: backgroundCrop,
                                           imageOpacity: backgroundOpacity,
                                           transparency: cardTransparency,
                                           blur: glassBlur,
@@ -1693,6 +1732,7 @@ class _HomeState extends State<Home> {
                                           longBreak: int.parse(long.text),
                                           theme: theme,
                                           backgroundPath: background,
+                                          backgroundCrop: backgroundCrop,
                                           backgroundOpacity: backgroundOpacity,
                                           cardTransparency: cardTransparency,
                                           glassBlur: glassBlur,
@@ -1874,117 +1914,140 @@ class _HistoryPageState extends State<HistoryPage> {
   DateTimeRange? range;
   @override
   Widget build(BuildContext context) {
-    final records = widget.c.sessions
-        .where((s) =>
-            '${s.taskName} ${s.category}'
-                .toLowerCase()
-                .contains(query.toLowerCase()) &&
-            (filter == 'all' ||
-                (filter == 'complete'
-                    ? s.countsAsPomodoro
-                    : filter == 'excluded'
-                        ? s.excluded
-                        : filter == 'invalid'
-                            ? !s.isValidFocus
-                            : s.isValidFocus && !s.completed)) &&
-            (range == null ||
-                (!beijing(s.started).isBefore(DateTime.utc(range!.start.year,
-                        range!.start.month, range!.start.day)) &&
-                    beijing(s.started).isBefore(DateTime.utc(range!.end.year,
-                        range!.end.month, range!.end.day + 1)))))
-        .toList();
+    final search = query.toLowerCase();
+    final dates = range;
+    final start = dates == null ? null : civilUtc(dates.start);
+    final end =
+        dates == null ? null : civilUtc(dates.end).add(const Duration(days: 1));
+    final records = search.isEmpty && filter == 'all' && dates == null
+        ? widget.c.sessions
+        : widget.c.sessions
+            .where((s) =>
+                (search.isEmpty ||
+                    '${s.taskName} ${s.category}'
+                        .toLowerCase()
+                        .contains(search)) &&
+                (filter == 'all' ||
+                    (filter == 'complete'
+                        ? s.countsAsPomodoro
+                        : filter == 'excluded'
+                            ? s.excluded
+                            : filter == 'invalid'
+                                ? !s.isValidFocus
+                                : s.isValidFocus && !s.completed)) &&
+                (start == null || !s.started.isBefore(start)) &&
+                (end == null || s.started.isBefore(end)))
+            .toList();
     return GlassPanel(
         margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          TextField(
-              decoration: const InputDecoration(
-                  labelText: '搜索任务或科目', prefixIcon: Icon(Icons.search)),
-              onChanged: (v) => setState(() => query = v)),
-          const SizedBox(height: 12),
-          Wrap(spacing: 10, runSpacing: 8, children: [
-            for (final e in {
-              'all': '全部',
-              'complete': '完整完成',
-              'partial': '未完成',
-              'invalid': '无效自习',
-              'excluded': '已排除'
-            }.entries)
-              ChoiceChip(
-                  label: Text(e.value),
-                  selected: filter == e.key,
-                  onSelected: (_) => setState(() => filter = e.key)),
-            ActionChip(
-                label: Text(range == null
-                    ? '选择日期'
-                    : '${dateText(range!.start)}–${dateText(range!.end)}'),
-                onPressed: () async {
-                  final selected = await showDateRangePicker(
-                      context: context,
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime(2100),
-                      initialDateRange: range);
-                  if (selected != null) setState(() => range = selected);
-                }),
-            if (range != null)
-              ActionChip(
-                  label: const Text('清除日期'),
-                  onPressed: () => setState(() => range = null))
-          ]),
-          const SizedBox(height: 20),
-          Text(
-              '${records.length} 条记录 · 有效专注 ${minutes(records.where((s) => s.includedInStatistics).fold(0, (n, s) => n + s.milliseconds))} 分钟'),
-          const Text('单次实际专注不足 1 分钟为无效自习，仅保留历史，不计入统计与番茄数；暂停不计时。'),
-          const SizedBox(height: 12),
-          if (records.isEmpty)
-            const Padding(
-                padding: EdgeInsets.all(40),
-                child: Text('这里还没有记录。开始一次专注，或导入另一台设备的备份。')),
-          ...records.map((s) => DecoratedBox(
-              decoration: BoxDecoration(
-                  border: Border(
-                      top: BorderSide(
-                          color:
-                              Theme.of(context).colorScheme.outlineVariant))),
-              child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(!s.isValidFocus
-                      ? Icons.timer_off_outlined
-                      : s.excluded
-                          ? Icons.visibility_off_outlined
-                          : s.completed
-                              ? Icons.check_circle_outline
-                              : Icons.timelapse),
-                  title: Text(s.taskName),
-                  subtitle: Text(
-                      '${dateText(beijing(s.started))} ${clockText((beijing(s.started).hour * 60 + beijing(s.started).minute) * 60000)}\n${s.category} · ${!s.isValidFocus ? '无效自习（不足 1 分钟）' : reasons[s.reason]}${s.excluded ? ' · 已排除统计' : ''}'),
-                  trailing: Text('${minutes(s.milliseconds)} 分钟'),
-                  isThreeLine: true,
-                  onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                              title: Text(s.taskName),
-                              content: SingleChildScrollView(
-                                  child: SelectableText(
-                                      '科目：${s.category}\n开始：${beijing(s.started).toIso8601String().replaceAll('Z', '')} 北京时间\n结束：${beijing(s.ended).toIso8601String().replaceAll('Z', '')} 北京时间\n计划：${s.plannedSeconds ~/ 60} 分钟\n实际：${minutes(s.milliseconds)} 分钟\n暂停：${s.pauses.length} 次\n结束原因：${reasons[s.reason]}\n设备：${s.device}\n记录编号：${s.id}\n\n专注区间：\n${s.spans.map((x) => '${beijing(x.start).toIso8601String().replaceAll('Z', '')} → ${beijing(x.end).toIso8601String().replaceAll('Z', '')}').join('\n')}\n\n暂停区间：\n${s.pauses.map((x) => '${beijing(x.start).toIso8601String().replaceAll('Z', '')} → ${beijing(x.end).toIso8601String().replaceAll('Z', '')}').join('\n')}')),
-                              actions: [
-                                if (s.isValidFocus)
-                                  TextButton(
-                                      onPressed: () async {
-                                        Navigator.pop(ctx);
-                                        await widget.c.perform(() async {
-                                          await widget.c.store.session(
-                                              s.withExcluded(!s.excluded),
-                                              replace: true);
-                                          await widget.c.refresh();
-                                        });
-                                      },
-                                      child:
-                                          Text(s.excluded ? '恢复计入统计' : '排除统计')),
-                                FilledButton(
-                                    onPressed: () => Navigator.pop(ctx),
-                                    child: const Text('关闭'))
-                              ]))))),
+        child: CustomScrollView(slivers: [
+          SliverPadding(
+              padding: const EdgeInsets.all(16),
+              sliver: SliverMainAxisGroup(slivers: [
+                SliverToBoxAdapter(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                      TextField(
+                          decoration: const InputDecoration(
+                              labelText: '搜索任务或科目',
+                              prefixIcon: Icon(Icons.search)),
+                          onChanged: (v) => setState(() => query = v)),
+                      const SizedBox(height: 12),
+                      Wrap(spacing: 10, runSpacing: 8, children: [
+                        for (final e in {
+                          'all': '全部',
+                          'complete': '完整完成',
+                          'partial': '未完成',
+                          'invalid': '无效自习',
+                          'excluded': '已排除'
+                        }.entries)
+                          ChoiceChip(
+                              label: Text(e.value),
+                              selected: filter == e.key,
+                              onSelected: (_) =>
+                                  setState(() => filter = e.key)),
+                        ActionChip(
+                            label: Text(range == null
+                                ? '选择日期'
+                                : '${dateText(range!.start)}–${dateText(range!.end)}'),
+                            onPressed: () async {
+                              final selected = await showDateRangePicker(
+                                  context: context,
+                                  firstDate: DateTime(2000),
+                                  lastDate: DateTime(2100),
+                                  initialDateRange: range);
+                              if (selected != null && mounted) {
+                                setState(() => range = selected);
+                              }
+                            }),
+                        if (range != null)
+                          ActionChip(
+                              label: const Text('清除日期'),
+                              onPressed: () => setState(() => range = null))
+                      ]),
+                      const SizedBox(height: 20),
+                      Text(
+                          '${records.length} 条记录 · 有效专注 ${minutes(records.where((s) => s.includedInStatistics).fold(0, (n, s) => n + s.milliseconds))} 分钟'),
+                      const Text('单次实际专注不足 1 分钟为无效自习，仅保留历史，不计入统计与番茄数；暂停不计时。'),
+                      const SizedBox(height: 12),
+                      if (records.isEmpty)
+                        const Padding(
+                            padding: EdgeInsets.all(40),
+                            child: Text('这里还没有记录。开始一次专注，或导入另一台设备的备份。')),
+                    ])),
+                SliverList.builder(
+                    itemCount: records.length,
+                    itemBuilder: (_, index) => _record(records[index])),
+              ])),
         ]));
+  }
+
+  Widget _record(FocusSession s) {
+    final start = beijing(s.started);
+    return DecoratedBox(
+        decoration: BoxDecoration(
+            border: Border(
+                top: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant))),
+        child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(!s.isValidFocus
+                ? Icons.timer_off_outlined
+                : s.excluded
+                    ? Icons.visibility_off_outlined
+                    : s.completed
+                        ? Icons.check_circle_outline
+                        : Icons.timelapse),
+            title: Text(s.taskName),
+            subtitle: Text(
+                '${dateText(start)} ${clockText((start.hour * 60 + start.minute) * 60000)}\n${s.category} · ${!s.isValidFocus ? '无效自习（不足 1 分钟）' : reasons[s.reason]}${s.excluded ? ' · 已排除统计' : ''}'),
+            trailing: Text('${minutes(s.milliseconds)} 分钟'),
+            isThreeLine: true,
+            onTap: () => showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                        title: Text(s.taskName),
+                        content: SingleChildScrollView(
+                            child: SelectableText(
+                                '科目：${s.category}\n开始：${beijing(s.started).toIso8601String().replaceAll('Z', '')} 北京时间\n结束：${beijing(s.ended).toIso8601String().replaceAll('Z', '')} 北京时间\n计划：${s.plannedSeconds ~/ 60} 分钟\n实际：${minutes(s.milliseconds)} 分钟\n暂停：${s.pauses.length} 次\n结束原因：${reasons[s.reason]}\n设备：${s.device}\n记录编号：${s.id}\n\n专注区间：\n${s.spans.map((x) => '${beijing(x.start).toIso8601String().replaceAll('Z', '')} → ${beijing(x.end).toIso8601String().replaceAll('Z', '')}').join('\n')}\n\n暂停区间：\n${s.pauses.map((x) => '${beijing(x.start).toIso8601String().replaceAll('Z', '')} → ${beijing(x.end).toIso8601String().replaceAll('Z', '')}').join('\n')}')),
+                        actions: [
+                          if (s.isValidFocus)
+                            TextButton(
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  await widget.c.perform(() async {
+                                    await widget.c.store.session(
+                                        s.withExcluded(!s.excluded),
+                                        replace: true);
+                                    await widget.c.refresh();
+                                  });
+                                },
+                                child: Text(s.excluded ? '恢复计入统计' : '排除统计')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('关闭'))
+                        ]))));
   }
 }
 
@@ -2000,9 +2063,9 @@ class _ReportsPageState extends State<ReportsPage> {
   DateTime selected = beijing(DateTime.now());
   @override
   Widget build(BuildContext context) {
-    final period = ReportPeriod(kind, selected),
-        report = buildReport(widget.c.sessions, ReportPeriod(kind, selected));
-    final previous = buildReport(widget.c.sessions, period.previous);
+    final period = ReportPeriod(kind, selected);
+    final report = widget.c.reportFor(period);
+    final previous = widget.c.reportFor(period.previous);
     final open = period.isOpen(DateTime.now());
     final goal = widget.c.settings.goals[kind.name];
     final chart = <String, int>{};

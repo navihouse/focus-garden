@@ -6,12 +6,12 @@ Windows 与 Android 离线番茄钟，无需登录。任务、音乐及记录保
 
 ## 安装与升级
 
-从 [专注花园 2.0.0 发布页](https://github.com/navihouse/focus-garden/releases/tag/v2.0.0) 下载适合设备的版本（构建号 28）。升级前可通过“备份与合并”导出任务和专注记录。
+从 [专注花园 2.0 第二版发布页](https://github.com/navihouse/focus-garden/releases/tag/v2.0.0-r2) 下载适合设备的版本（构建号 28）。升级前可通过“备份与合并”导出任务和专注记录。
 
-- **Windows 10 / 11，64 位** 将 [Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-Windows-x64.zip) 完整解压，保留 DLL 与 `data` 文件夹。若旧版正在运行，在托盘图标上右键选择“保存并退出”，再从新目录启动 `focus_garden.exe`。
-- **Android 8.0 及以上** 在手机上打开 [Android APK](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-Android.apk)，按系统提示安装。已有官方版本时选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
+- **Windows 10 / 11，64 位** 将 [Windows 压缩包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-Windows-x64.zip) 完整解压，保留 DLL 与 `data` 文件夹。若旧版正在运行，在托盘图标上右键选择“保存并退出”，再从新目录启动 `focus_garden.exe`。
+- **Android 8.0 及以上** 在手机上打开 [Android APK](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-Android.apk)，按系统提示安装。已有官方版本时选择“更新”即可保留本机数据。若需卸载，请先导出任务和专注记录，并自行保留导入的音乐与备注文件原件。
 
-如需自行构建，可下载 [源码包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-source.zip)。下载后可用 [SHA-256 清单](https://github.com/navihouse/focus-garden/releases/download/v2.0.0/FocusGarden-2.0.0-SHA256SUMS.txt) 核对文件。
+如需自行构建，可下载 [源码包](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-source.zip)。下载后可用 [SHA-256 清单](https://github.com/navihouse/focus-garden/releases/download/v2.0.0-r2/FocusGarden-2.0.0-r2-SHA256SUMS.txt) 核对文件。
 
 ## 切换页面
 
@@ -91,7 +91,13 @@ Windows 与 Android 离线番茄钟，无需登录。任务、音乐及记录保
 
 ### Windows 采集设置
 
-打开 Windows 的 AUTO → 学习平台采集 → 配置采集，勾选「中国大学MOOC」和「使用 Edge 登录 MOOC」。保存后点击「登录中国大学MOOC」，在专用窗口登录并确认能看到自己的课程。关闭该窗口后点击「立即采集」。每日采集会复用这份本地会话，平台要求验证时再次点击登录。此模式使用内置采集脚本，学习通仍使用自己的 Cookie 文件。电脑需安装 Microsoft Edge，所选 Python 需安装 `requests` 和 `playwright`（`python -m pip install requests playwright`）。
+Windows 版可以分别为学习通和中国大学MOOC启用 Edge 登录。电脑需要安装 Microsoft Edge，所选 Python 需要 `requests` 和 `playwright`。若缺少依赖，可在该 Python 环境中运行 `python -m pip install requests playwright`。
+
+1. 进入「AUTO → 学习平台采集 → 配置采集」，勾选需要的平台，打开对应的「使用 Edge 登录学习通」或「使用 Edge 登录 MOOC」，然后保存。
+2. 回到采集页，点击「登录学习通」或「登录中国大学MOOC」。在各自的专用窗口中完成官方登录，确认能看到自己的课程后关闭窗口。
+3. 点「立即采集」。确认结果后可开启每日自动采集。平台要求重新验证时，只需重新登录提示中的平台，再点「立即采集」。另一个平台成功获取的任务仍可导入。
+
+使用 Edge 的平台无需提供 Cookie 文件。两个平台分别在本机的专用浏览器目录中保留登录状态，可能包含网站的 Cookie。平台可以随时结束登录。不要分享这些目录。若要退出平台账号，请在对应的登录窗口中使用网站的退出功能。开启任一 Edge 选项后，两边都由内置脚本采集。另一个平台仍可使用自己的 Cookie 文件。
 
 使用 Cookie 文件时，打开“学习平台采集”→“配置采集”，选择 Python（默认 `python`）、脚本、需要的平台和对应 Cookie 文本文件，再选择新任务保存到哪个分组。Python 需要 `requests` 依赖，缺失时可运行 `python -m pip install requests`。
 
@@ -157,6 +163,10 @@ Android 不执行 Python，但支持今日开始和导入 `todos.json`，也可�
 - **恢复默认**将磨砂强度和卡片透明度调回 15 px 和 52%。图片可见度及 Windows 置顶小窗透明度保持原值。
 
 点“保存”后，六个页面同时应用新设置。点“取消”会放弃本次调整。升级会保留原先保存的卡片透明度。
+
+在「设置 → 自定义背景」中选图后，拖动选框移动取景范围，拖动四角调整大小。也可以用滚轮、双指或滑块缩放。「窗口比例」适配当前应用窗口，「自由裁剪」可分别改变选框的宽高。窗口与选区比例不同时，图片会居中填满窗口，边缘可能被裁掉。点「预览」查看实际效果，再点「返回裁剪 → 应用裁剪」，最后保存设置。
+
+点击缩略图或「重新裁剪」可再次调整。应用只记录裁剪范围，保留完整的本机图片副本。点「重置」回到居中的窗口比例。取消裁剪或取消设置都不会改变原先保存的背景。
 
 可选择 20 MB 以内的静态 JPG、JPEG、PNG 或 WebP。应用将图片最长边限制在 2560 像素以内，保存为本机 PNG 副本。删除原图不影响背景。首次选择时图片可见度为 100%，可单独调节。移除图片并保存后恢复默认山景，玻璃设置保持不变。桌面宽屏可点击顶部“查看背景”查看壁纸，点击“显示面板”返回。图片和设置仅保存在本机。
 

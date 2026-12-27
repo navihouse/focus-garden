@@ -229,6 +229,33 @@ void main() {
     }
   }
 
+  testWidgets('each platform can sign in separately with no cookie text files',
+      (tester) async {
+    await openAuto(tester, const Size(1090, 800), Brightness.dark);
+    Future<void> press(String key) async {
+      final button = find.byKey(ValueKey(key));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await press('auto-scraper-tab');
+    await press('auto-configure-scraper');
+    await press('auto-chaoxing-edge');
+    expect(find.byKey(const ValueKey('auto-chaoxing-cookie')), findsNothing);
+    expect(find.byKey(const ValueKey('auto-mooc-cookie')), findsOneWidget);
+    await press('auto-mooc-edge');
+    expect(find.byKey(const ValueKey('auto-mooc-cookie')), findsNothing);
+    expect(find.byKey(const ValueKey('auto-script-path')), findsNothing);
+    await press('auto-save-scraper-config');
+    await pumpUntil(tester,
+        () => service.settings.chaoxingEdge && service.settings.moocEdge);
+    expect(find.text('登录学习通'), findsOneWidget);
+    expect(find.text('登录中国大学MOOC'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('saving task details preserves imported deadline seconds',
       (tester) async {
     final task = TaskItem(

@@ -12,8 +12,10 @@ import 'data/store.dart';
 import 'automation_controller.dart';
 import 'domain/automation.dart';
 import 'study_scraper.dart';
+import 'wallpaper.dart';
 import 'domain/models.dart';
 import 'domain/music_library.dart';
+import 'domain/reports.dart';
 import 'domain/timer_engine.dart';
 
 class AppController extends ChangeNotifier {
@@ -32,7 +34,37 @@ class AppController extends ChangeNotifier {
   late Directory dataDirectory;
   List<TaskItem> tasks = [];
   List<TaskGroup> groups = [];
-  List<FocusSession> sessions = [];
+  List<FocusSession> _sessions = const [];
+  List<FocusSession> get sessions => _sessions;
+  set sessions(List<FocusSession> value) {
+    _sessions = List.unmodifiable(value);
+    _taskTotals.clear();
+    _reports.clear();
+    for (final session in _sessions) {
+      final id = session.taskId;
+      if (id == null || !session.includedInStatistics) continue;
+      final totals = taskTotals(id);
+      _taskTotals[id] = (
+        completed: totals.completed + (session.completed ? 1 : 0),
+        milliseconds: totals.milliseconds + session.milliseconds,
+      );
+    }
+  }
+
+  final _taskTotals = <String, ({int completed, int milliseconds})>{};
+  ({int completed, int milliseconds}) taskTotals(String id) =>
+      _taskTotals[id] ?? (completed: 0, milliseconds: 0);
+
+  // Keep only the displayed period, its comparison and the home week.
+  final _reports = <(PeriodKind, DateTime), Report>{};
+  Report reportFor(ReportPeriod period) {
+    final key = (period.kind, period.start);
+    final cached = _reports[key];
+    if (cached != null) return cached;
+    if (_reports.length >= 3) _reports.remove(_reports.keys.first);
+    return _reports[key] = buildReport(sessions, period);
+  }
+
   AutomationController? automation;
   MusicLibrary musicLibrary = MusicLibrary.empty();
   List<MusicPlaylist> get playlists => musicLibrary.playlists;
@@ -52,6 +84,23 @@ class AppController extends ChangeNotifier {
   final clock = Stopwatch()..start();
   Player? player;
   Timer? _ticker;
+  final _dialSeconds = ValueNotifier<int>(-1);
+  Listenable get dialChanges => _dialSeconds;
+  bool _dialVisible = true;
+  String _calendarDay = dayKey(beijing(DateTime.now()));
+
+  void setDialVisible(bool visible) {
+    if (_dialVisible == visible) return;
+    _dialVisible = visible;
+    if (visible) _updateDial();
+  }
+
+  void _updateDial() {
+    if (_dialVisible && (phase == Phase.focus || phase == Phase.rest)) {
+      _dialSeconds.value = (remainingMs + 999) ~/ 1000;
+    }
+  }
+
   int _lastSave = 0, completedCycle = 0;
   bool _busy = false, muted = false, playing = false;
   bool desktopIntegrationAvailable = false,
@@ -186,7 +235,7 @@ class AppController extends ChangeNotifier {
     }
     _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (_busy) return;
-      unawaited(perform(tick));
+      unawaited(checkTimer());
     });
     automation?.start();
     notifyListeners();
@@ -215,7 +264,8 @@ class AppController extends ChangeNotifier {
         refreshTasks: refresh,
         runner: PythonStudyScraperRunner(
             bundledScript: managed.path,
-            edgeProfile: moocEdgeProfile(dataDirectory)),
+            chaoxingProfile: StudyLogin.chaoxing.profile(dataDirectory),
+            edgeProfile: StudyLogin.mooc.profile(dataDirectory)),
         supportsScraper: Platform.isWindows,
         initialSettings: defaults);
     await next.initialize();
@@ -240,16 +290,44 @@ class AppController extends ChangeNotifier {
     return result.future;
   }
 
-  Future<void> perform(Future<void> Function() action) {
+  Future<void> perform(Future<void> Function() action) =>
+      _enqueue(action, timerCheck: false);
+
+  // Keep suspension, checkpoints and Android service events serialized with
+  // user actions. A changing countdown alone should not rebuild MaterialApp.
+  Future<void> checkTimer() => _enqueue(tick, timerCheck: true);
+
+  Object get _timerState => (
+        phase,
+        isRest,
+        durationMs,
+        completedCycle,
+        playing,
+        trackIndex,
+        androidState['taskName'],
+        androidState['livePromoted'],
+        message,
+        recoveryMessage
+      );
+
+  Future<void> _enqueue(Future<void> Function() action,
+      {required bool timerCheck}) {
     final future = _queue.then((_) async {
       _busy = true;
+      final before = timerCheck ? _timerState : null;
       try {
         await action();
       } catch (e) {
         message = '操作未完成：$e';
       } finally {
         _busy = false;
-        notifyListeners();
+        final today = dayKey(beijing(DateTime.now()));
+        final dayChanged = today != _calendarDay;
+        _calendarDay = today;
+        _updateDial();
+        if (!timerCheck || dayChanged || before != _timerState) {
+          notifyListeners();
+        }
       }
     });
     _queue = future;
@@ -287,18 +365,21 @@ class AppController extends ChangeNotifier {
           : comparePendingTaskOrder(a, b);
       return time != 0 ? time : a.id.compareTo(b.id);
     });
-    sessions = await store.sessions();
-    sessions.sort((a, b) => b.started.compareTo(a.started));
+    sessions = (await store.sessions())
+      ..sort((a, b) => b.started.compareTo(a.started));
     notifyListeners();
   }
 
   /// Active tasks split into display sections; a null group means ungrouped.
   List<(TaskGroup?, List<TaskItem>)> groupSections(List<TaskItem> active) {
-    final known = {for (final group in groups) group.id};
+    final sections = {for (final group in groups) group.id: <TaskItem>[]};
+    final ungrouped = <TaskItem>[];
+    for (final task in active) {
+      (sections[task.groupId] ?? ungrouped).add(task);
+    }
     return [
-      for (final group in groups)
-        (group, active.where((t) => t.groupId == group.id).toList()),
-      (null, active.where((t) => !known.contains(t.groupId)).toList()),
+      for (final group in groups) (group, sections[group.id]!),
+      (null, ungrouped),
     ];
   }
 
@@ -854,6 +935,7 @@ class AppController extends ChangeNotifier {
         p.join(dataDirectory.path, 'backgrounds')) {
       return;
     }
+    await wallpaperImage(path).evict();
     try {
       await File(path).delete();
     } catch (_) {/* A cached file may still be in use. */}
@@ -1242,6 +1324,8 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _ticker?.cancel();
+    _dialSeconds.dispose();
     automation?.removeListener(notifyListeners);
     automation?.dispose();
     super.dispose();

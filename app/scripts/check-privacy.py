@@ -11,6 +11,7 @@ def git(*arguments):
 
 files = [name.decode('utf-8') for name in git('ls-files', '-z').split(b'\0') if name]
 forbidden_parts = {'.git', '.dart_tool', '.gradle', '.kotlin', '.idea', '.cxx', 'build', 'ephemeral', 'work', 'releases', 'signing', 'cookies', 'automation-runs', '__pycache__'}
+forbidden_parts.update({'chaoxing-edge-profile', 'mooc-edge-profile'})
 forbidden_names = {'key.properties', 'local.properties', 'credentials.json', '.env', 'todos.json', 'todos.md'}
 forbidden_suffixes = {'.jks', '.keystore', '.pem', '.p12', '.pfx', '.sqlite', '.db', '.log', '.mp3', '.m4a', '.flac', '.wav', '.ogg', '.aac', '.pyc', '.pyo'}
 patterns = {

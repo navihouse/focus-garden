@@ -2,7 +2,12 @@ import 'models.dart';
 import 'reports.dart';
 
 class AutomationSettings {
-  final bool morningEnabled, scraperEnabled, chaoxing, mooc, moocEdge;
+  final bool morningEnabled,
+      scraperEnabled,
+      chaoxing,
+      mooc,
+      chaoxingEdge,
+      moocEdge;
   final int morningMinute, scraperMinute, expiredAfterDays;
   final String pythonPath, scriptPath, chaoxingCookiePath, moocCookiePath;
   final String importGroupId;
@@ -17,6 +22,7 @@ class AutomationSettings {
     this.moocCookiePath = '',
     this.chaoxing = true,
     this.mooc = true,
+    this.chaoxingEdge = false,
     this.moocEdge = false,
     this.importGroupId = '',
     this.expiredAfterDays = 0,
@@ -33,6 +39,7 @@ class AutomationSettings {
         'moocCookiePath': moocCookiePath,
         'chaoxing': chaoxing,
         'mooc': mooc,
+        'chaoxingEdge': chaoxingEdge,
         'moocEdge': moocEdge,
         'importGroupId': importGroupId,
         'expiredAfterDays': expiredAfterDays,
@@ -83,6 +90,7 @@ class AutomationSettings {
       moocCookiePath: j['moocCookiePath'],
       chaoxing: j['chaoxing'],
       mooc: j['mooc'],
+      chaoxingEdge: j['chaoxingEdge'],
       moocEdge: j['moocEdge'],
       importGroupId: j['importGroupId'],
       expiredAfterDays: j['expiredAfterDays'],
